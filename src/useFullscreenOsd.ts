@@ -2,7 +2,6 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { invoke, isTauri } from '@tauri-apps/api/core';
 
 export const OSD_IDLE_MS = 3200;
-export const OSD_TRANSITION_MS = 480;
 
 export function useFullscreenOsd(fullscreen: boolean, pinned: boolean) {
   const [visible, setVisible] = useState(true);

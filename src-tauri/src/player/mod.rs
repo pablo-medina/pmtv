@@ -1,4 +1,5 @@
 mod diagnostics;
+pub mod osd;
 mod probe;
 mod recovery;
 mod surface;
@@ -14,7 +15,7 @@ use std::{
     },
     time::{Duration, Instant},
 };
-use tauri::{State, WebviewWindow};
+use tauri::{Manager, State, WebviewWindow};
 use tokio::sync::oneshot;
 
 #[derive(Clone, Serialize)]
@@ -415,7 +416,12 @@ pub fn player_surface(
     if let Some(surface) = state.surface {
         let owner = window.clone();
         window
-            .run_on_main_thread(move || surface::update(surface, bounds, &owner))
+            .run_on_main_thread(move || {
+                surface::update(surface, bounds, &owner);
+                if let Some(osd) = owner.try_state::<osd::Service>() {
+                    let _ = osd.place(&owner, Some(bounds));
+                }
+            })
             .map_err(|e| e.to_string())?;
     }
     Ok(())

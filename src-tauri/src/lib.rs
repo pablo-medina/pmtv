@@ -103,12 +103,37 @@ pub fn run() {
                 .ok_or("The main window is missing")?;
             app.manage(player::Service::new(&window, app.path().resource_dir()?));
             app.manage(media_controls::Service::new(&window));
+            app.manage(player::osd::Service::new(&window)?);
             Ok(())
         })
         .on_window_event(|window, event| {
-            if window.label() == "main" {
+            if window.label() == player::osd::LABEL {
                 if let tauri::WindowEvent::CloseRequested { api, .. } = event {
                     api.prevent_close();
+                    if let Some(main) = window.get_webview_window("main") {
+                        let _ = main.close();
+                    }
+                }
+            }
+            if window.label() == "main" {
+                if matches!(
+                    event,
+                    tauri::WindowEvent::Moved(_)
+                        | tauri::WindowEvent::Resized(_)
+                        | tauri::WindowEvent::ScaleFactorChanged { .. }
+                ) {
+                    if let (Some(osd), Some(main)) = (
+                        window.try_state::<player::osd::Service>(),
+                        window.get_webview_window("main"),
+                    ) {
+                        let _ = osd.place(&main, None);
+                    }
+                }
+                if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                    api.prevent_close();
+                    if let Some(osd) = window.try_state::<player::osd::Service>() {
+                        osd.destroy();
+                    }
                     if let (Some(player), Some(webview)) = (
                         window.try_state::<player::Service>(),
                         window.get_webview_window("main"),
@@ -134,6 +159,9 @@ pub fn run() {
             player::player_surface,
             player::player_fullscreen,
             player::player_diagnose,
+            player::osd::player_osd_update,
+            player::osd::player_osd_ready,
+            player::osd::player_osd_action,
             media_controls::media_update
         ])
         .run(tauri::generate_context!())

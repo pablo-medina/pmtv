@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "player-osd-capability",
+  "description": "Allow the local player overlay to receive control state without network permissions.",
+  "windows": ["player-osd"],
+  "permissions": ["core:event:allow-listen", "core:event:allow-unlisten"]
+}

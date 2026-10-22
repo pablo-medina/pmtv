@@ -2,6 +2,14 @@
 
 PMTV uses libVLC 3 for desktop playback. The engine is controlled from Rust and renders into a native surface inside the Tauri window. The React interface sends commands and reads compact status snapshots. Audio/video data is never sent through JavaScript IPC.
 
+## On-screen controls
+
+The video surface always fills the player viewport. A separate, transparent Tauri webview owned by the main window draws the OSD above that surface. Its gradients and controls fade independently of the video, so OSD activity cannot resize, crop or rescale the picture. The overlay follows the main window's position, size and display scaling, hides with the video or a settings dialog, and is destroyed when PMTV closes. Only control state and session-tagged actions cross IPC; media frames stay in libVLC.
+
+The overlay has no HTTP permissions. Delayed actions from a previous channel session are ignored. It receives pointer and keyboard input directly; native cursor polling also restores the controls when a transparent area passes input through to the video. Keyboard activity in the main window is forwarded to the OSD. `F` toggles full screen, `Escape` exits it, and Space toggles playback when a button or editable control is not focused.
+
+Linux requires X11/XWayland as described below, plus a compositing window manager for transparency. macOS transparent webviews require Tauri's `macos-private-api` feature; a Mac App Store distribution would need a different native overlay implementation. macOS and Linux overlay behavior must be checked on those platforms before distributing their builds.
+
 ## Windows x64
 
 ```powershell

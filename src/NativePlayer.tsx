@@ -1,26 +1,15 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
-import {
-  AlertCircle,
-  Heart,
-  LoaderCircle,
-  Maximize,
-  Minimize,
-  Pause,
-  Play,
-  RotateCw,
-  SkipBack,
-  SkipForward,
-  Volume2,
-  VolumeX,
-} from 'lucide-react';
+import { AlertCircle, Heart, LoaderCircle, RotateCw } from 'lucide-react';
+import { emitTo, listen } from '@tauri-apps/api/event';
 import { categoryName, countryName, translator } from './i18n';
 import type { TranslationKey } from './i18n';
 import { ChannelLogo } from './ChannelLogo';
 import type { NativeSnapshot, PlaybackDiagnostic, PlayerProps } from './player-types';
 import { playerCommandEvent } from './media-controls';
 import type { PlayerCommand } from './media-controls';
-import { OSD_TRANSITION_MS, useFullscreenOsd } from './useFullscreenOsd';
+import { PlaybackOsd } from './PlaybackOsd';
+import type { NativeOsdAction, NativeOsdView } from './native-osd';
 
 const errorKeys: Record<PlaybackDiagnostic['kind'], TranslationKey> = {
   runtime: 'nativeRuntimeError',
@@ -38,7 +27,6 @@ export function NativePlayer(props: PlayerProps) {
   const { channel, preferences, language } = props;
   const t = useMemo(() => translator(language), [language]);
   const viewport = useRef<HTMLDivElement>(null);
-  const syncSurface = useRef<() => void>(() => {});
   const session = useRef('');
   const onStarted = useRef(props.onStarted);
   onStarted.current = props.onStarted;
@@ -56,7 +44,43 @@ export function NativePlayer(props: PlayerProps) {
   const reconnecting = snapshot?.status === 'reconnecting';
   const error = diagnostic ?? snapshot?.error ?? null;
   const hasError = snapshot?.status === 'error' || (!!diagnostic && !snapshot);
-  const osd = useFullscreenOsd(fullscreen, paused || hasError || !hasVideo);
+  const [osdError, setOsdError] = useState(false);
+  const osdView = useMemo<NativeOsdView>(
+    () => ({
+      sessionId: snapshot?.sessionId ?? '',
+      channelName: channel?.name ?? '',
+      language,
+      volume: preferences.volume,
+      muted: preferences.muted,
+      fullscreen,
+      paused: paused || hasError,
+      playing,
+      buffering: snapshot?.status === 'buffering',
+      width: snapshot?.width ?? 0,
+      height: snapshot?.height ?? 0,
+    }),
+    [
+      snapshot?.sessionId,
+      channel?.name,
+      language,
+      preferences.volume,
+      preferences.muted,
+      fullscreen,
+      paused,
+      hasError,
+      playing,
+      snapshot?.status,
+      snapshot?.width,
+      snapshot?.height,
+    ],
+  );
+
+  useEffect(() => {
+    if (osdView.sessionId && osdView.sessionId === session.current)
+      void invoke('player_osd_update', { view: osdView })
+        .then(() => setOsdError(false))
+        .catch(() => setOsdError(true));
+  }, [osdView]);
 
   useEffect(() => {
     if (!channel) return;
@@ -195,7 +219,6 @@ export function NativePlayer(props: PlayerProps) {
       last = serialized;
       void invoke('player_surface', { bounds }).catch(() => {});
     };
-    syncSurface.current = update;
     update();
     const observer = new ResizeObserver(update);
     if (viewport.current) observer.observe(viewport.current);
@@ -219,18 +242,6 @@ export function NativePlayer(props: PlayerProps) {
     };
   }, [hasVideo, hasError, fullscreen]);
 
-  useEffect(() => {
-    // Follow the animated viewport on each frame instead of jumping every 250 ms.
-    const until = performance.now() + OSD_TRANSITION_MS + 80;
-    let frame = 0;
-    const update = () => {
-      syncSurface.current();
-      if (performance.now() < until) frame = requestAnimationFrame(update);
-    };
-    frame = requestAnimationFrame(update);
-    return () => cancelAnimationFrame(frame);
-  }, [fullscreen, osd.visible]);
-
   const setNativeFullscreen = useCallback(async (value: boolean) => {
     try {
       await invoke('player_fullscreen', { fullscreen: value });
@@ -243,9 +254,27 @@ export function NativePlayer(props: PlayerProps) {
   }, []);
   useEffect(() => {
     const escape = (event: KeyboardEvent) => {
+      if (fullscreenRef.current)
+        void emitTo('player-osd', 'player-osd-activity').catch(() => setOsdError(true));
       if (event.key === 'Escape' && fullscreenRef.current) {
         event.preventDefault();
         void setNativeFullscreen(false);
+      } else if (
+        !event.repeat &&
+        !event.ctrlKey &&
+        !event.altKey &&
+        !event.metaKey &&
+        !(event.target instanceof HTMLInputElement) &&
+        !(event.target instanceof HTMLSelectElement) &&
+        !(event.target instanceof HTMLTextAreaElement)
+      ) {
+        if (event.key.toLowerCase() === 'f') {
+          event.preventDefault();
+          void setNativeFullscreen(!fullscreenRef.current);
+        } else if (event.code === 'Space' && !(event.target instanceof HTMLButtonElement)) {
+          event.preventDefault();
+          control.current('toggle');
+        }
       }
     };
     window.addEventListener('keydown', escape);
@@ -280,26 +309,36 @@ export function NativePlayer(props: PlayerProps) {
     window.addEventListener(playerCommandEvent, listener);
     return () => window.removeEventListener(playerCommandEvent, listener);
   }, []);
+  const overlayAction = useRef<(action: NativeOsdAction) => void>(() => {});
+  overlayAction.current = (action) => {
+    if (action.sessionId !== session.current) return;
+    if (action.kind === 'toggle') control.current('toggle');
+    else if (action.kind === 'previous') props.onStep(-1);
+    else if (action.kind === 'next') props.onStep(1);
+    else if (action.kind === 'volume') props.onVolume(action.volume, action.muted);
+    else if (action.kind === 'fullscreen') void setNativeFullscreen(action.fullscreen);
+  };
+  useEffect(() => {
+    let active = true;
+    let unlisten: (() => void) | undefined;
+    void listen<NativeOsdAction>('player-osd-action', (event) =>
+      overlayAction.current(event.payload),
+    )
+      .then((cleanup) => {
+        if (active) unlisten = cleanup;
+        else cleanup();
+      })
+      .catch(() => setOsdError(true));
+    return () => {
+      active = false;
+      unlisten?.();
+    };
+  }, []);
   if (!channel) return null;
 
   return (
     <section className="watch-section">
-      <div
-        className={`player native-player ${fullscreen ? 'native-fullscreen' : ''} ${!osd.visible ? 'native-osd-hidden' : ''}`}
-        onPointerMove={osd.reveal}
-        onPointerDown={osd.onPointerDown}
-        onKeyDownCapture={osd.onKeyDown}
-        onFocusCapture={osd.onFocus}
-        onBlurCapture={osd.onBlur}
-      >
-        <div className="player-top native-player-top">
-          <span className={`live-badge ${!playing ? 'inactive' : ''}`}>
-            <span />
-            {t('live')}
-          </span>
-          <span className="player-channel-name">{channel.name}</span>
-          <span className="native-engine-label">{t('nativePlayback')}</span>
-        </div>
+      <div className={`player native-player ${fullscreen ? 'native-fullscreen' : ''}`}>
         <div className="native-viewport" ref={viewport} aria-label={channel.name}>
           {(!hasVideo || hasError) && (
             <div className="playback-overlay native-overlay" role="status" aria-live="polite">
@@ -347,78 +386,15 @@ export function NativePlayer(props: PlayerProps) {
             </div>
           )}
         </div>
-        <div
-          className="player-controls native-controls"
-          onPointerEnter={() => osd.hold(true)}
-          onPointerLeave={() => osd.hold(false)}
-        >
-          <button
-            className="icon-button"
-            onClick={() => controlPlayback('toggle')}
-            aria-label={!paused && !hasError ? t('pause') : t('play')}
-          >
-            {!paused && !hasError ? (
-              <Pause size={19} fill="currentColor" />
-            ) : (
-              <Play size={19} fill="currentColor" />
-            )}
-          </button>
-          <button
-            className="icon-button channel-step"
-            onClick={() => props.onStep(-1)}
-            aria-label={t('previous')}
-          >
-            <SkipBack size={17} />
-          </button>
-          <button
-            className="icon-button channel-step"
-            onClick={() => props.onStep(1)}
-            aria-label={t('next')}
-          >
-            <SkipForward size={17} />
-          </button>
-          <span className="control-divider" />
-          <button
-            className="icon-button"
-            onClick={() => props.onVolume(preferences.volume, !preferences.muted)}
-            aria-label={preferences.muted ? t('unmute') : t('mute')}
-          >
-            {preferences.muted || preferences.volume === 0 ? (
-              <VolumeX size={19} />
-            ) : (
-              <Volume2 size={19} />
-            )}
-          </button>
-          <input
-            className="volume"
-            type="range"
-            min="0"
-            max="1"
-            step="0.01"
-            value={preferences.volume}
-            aria-label={t('volume')}
-            onChange={(event) => props.onVolume(Number(event.target.value), false)}
+        {(!hasVideo || hasError) && (
+          <PlaybackOsd
+            view={osdView}
+            onToggle={() => controlPlayback('toggle')}
+            onStep={props.onStep}
+            onVolume={props.onVolume}
+            onFullscreen={(value) => void setNativeFullscreen(value)}
           />
-          <span className="controls-spacer" />
-          {snapshot?.status === 'buffering' && hasVideo && (
-            <span className="native-resolution" role="status">
-              {t('buffering')}
-            </span>
-          )}
-          {snapshot?.height ? (
-            <span className="native-resolution">
-              {snapshot.width} × {snapshot.height}
-            </span>
-          ) : null}
-          {paused && <span className="native-resolution">{t('paused')}</span>}
-          <button
-            className="icon-button"
-            onClick={() => void setNativeFullscreen(!fullscreen)}
-            aria-label={fullscreen ? t('exitFullscreen') : t('fullscreen')}
-          >
-            {fullscreen ? <Minimize size={19} /> : <Maximize size={19} />}
-          </button>
-        </div>
+        )}
         {fullscreenError && (
           <span className="fullscreen-message" role="status">
             {t('fullscreenError')}
@@ -430,6 +406,11 @@ export function NativePlayer(props: PlayerProps) {
         <div className="watching-copy">
           <span className="eyebrow">{t('nowWatching')}</span>
           <h3>{channel.name}</h3>
+          {osdError && (
+            <p className="input-error" role="alert">
+              {t('playerControlError')}
+            </p>
+          )}
           <p>
             {countryName(channel.country, language)}
             <span>·</span>

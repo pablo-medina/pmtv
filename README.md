@@ -17,7 +17,7 @@ Created by **Pablo Medina**. Licensed under **MIT**.
 - Support for playlist-provided HTTP User-Agent and Referer metadata.
 - Play/pause, volume, mute, previous/next channel, full screen, retry, and explicit loading/error states.
 - Automatic stream recovery with bounded backoff, output-stall detection and advertisement-tolerant buffering.
-- Full-screen controls that fade and slide away after 3.2 seconds of inactivity and return on pointer or keyboard activity. Controls remain available while paused or when interacting with them, including keyboard navigation. Native surface bounds follow the 480 ms layout transition; reduced-motion preferences disable the animation.
+- Full-screen controls that fade and slide away after 3.2 seconds of inactivity and return on pointer or keyboard activity. Controls remain available while paused or when interacting with them, including keyboard navigation. A transparent native overlay draws the OSD above the video; showing or hiding it never resizes the picture. Reduced-motion preferences disable the animation.
 - Native operating-system media keys with customizable actions in Settings.
 - Complete English and Spanish UI translations, including country and known category names.
 - Operating system language detection on first launch: Spanish for `es` locales, English for all other languages. Manual language overrides persist.
