@@ -1,0 +1,109 @@
+# PMTV
+
+**A world worth watching.**
+
+PMTV is an open-source desktop player for publicly available television streams around the world. Built with **Rust, Tauri 2, React, and TypeScript** for Windows, Linux, and macOS.
+
+Created by **Pablo Medina**. Licensed under **MIT**.
+
+## Features
+
+- A player-focused desktop interface with a full-height video workspace, a searchable channel sidebar, compact library navigation, and a local clock.
+- The [iptv-org public playlist](https://github.com/iptv-org/iptv) as the default directory, loaded from `https://iptv-org.github.io/iptv/index.m3u`.
+- Custom HTTP/HTTPS extended M3U channel playlists.
+- Accent-insensitive search, country and category filters, favorites, and recently watched channels.
+- Native desktop decoding and rendering through **libVLC 3**, controlled by Rust. The browser preview retains hls.js and HTML video.
+- Distinct diagnostics for connection failures, HTTP errors, TLS, timeouts, missing decoders and unrecognized formats, with technical details available on demand.
+- Support for playlist-provided HTTP User-Agent and Referer metadata.
+- Play/pause, volume, mute, previous/next channel, full screen, retry, and explicit loading/error states.
+- Automatic stream recovery with bounded backoff, output-stall detection and advertisement-tolerant buffering.
+- Full-screen controls that fade and slide away after 3.2 seconds of inactivity and return on pointer or keyboard activity. Controls remain available while paused or when interacting with them, including keyboard navigation. Native surface bounds follow the 480 ms layout transition; reduced-motion preferences disable the animation.
+- Native operating-system media keys with customizable actions in Settings.
+- Complete English and Spanish UI translations, including country and known category names.
+- Operating system language detection on first launch: Spanish for `es` locales, English for all other languages. Manual language overrides persist.
+- A dedicated `pmtv.config.json` in the operating system application data directory, created automatically and excluded from Git. No account or telemetry.
+- Bundled fonts, app icons, reduced-motion support, keyboard focus indicators, and a `/` search shortcut.
+
+The application does not bundle a channel database or redistribute television content. It downloads the configured directory when launched or refreshed. A network connection is required.
+
+## Development
+
+Install Node.js 22.12+ (or a compatible newer LTS), Rust stable 1.90+, and the [Tauri system prerequisites](https://v2.tauri.app/start/prerequisites/) for your platform.
+
+```sh
+npm install
+npm run desktop:dev
+```
+
+On Windows, use `npm.cmd` if PowerShell blocks `npm.ps1`:
+
+```powershell
+npm.cmd install
+npm.cmd run desktop:dev
+```
+
+The development script prepares the native runtime before starting Tauri. Windows x64 downloads the official VLC 3.0.24 portable archive and verifies its pinned SHA-256. A separate VLC installation is not required. macOS development requires a VLC 3 installation as the runtime source; Linux uses distribution libVLC packages. See [native playback](docs/native-playback.md).
+
+The dev server uses `http://127.0.0.1:1420`. The Tauri configuration and Vite port must stay synchronized. Stop PMTV before rebuilding on Windows: loaded native DLLs are locked by the operating system.
+
+For a browser-only UI preview:
+
+```sh
+npm run dev
+```
+
+The preview reads the same public playlist using browser networking and a matching TypeScript M3U parser. Browser CORS and mixed-content restrictions still apply. Its preferences use a separate localStorage namespace. The desktop app uses the Rust parser, operating system locale, native networking, and file-backed preferences.
+
+## Build
+
+```sh
+npm run desktop:build
+```
+
+Installers are written under `src-tauri/target/release/bundle/`. Build each platform on its matching operating system. Production distribution also requires platform signing/notarization as appropriate; certificates are not configured in this repository.
+
+For an executable without an installer, run `npm run native:prepare`, `npm run tauri -- build --no-bundle`, then `npm run native:stage`. Keep `vlc-runtime/` and the license notices beside the executable when copying it. The executable alone does not contain the media engine.
+
+After the Windows x64 release build, `npm run package:portable` creates `artifacts/PMTV-windows-x64.zip`, including the engine, plugins, and license notices.
+
+The CI workflow checks Windows, Ubuntu, and macOS and compiles the desktop executable without creating or publishing installers.
+
+## Validation
+
+```sh
+npm test
+npm run build
+cargo fmt --manifest-path src-tauri/Cargo.toml -- --check
+cargo test --manifest-path src-tauri/Cargo.toml
+cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
+```
+
+Tests cover M3U parsing and request metadata, URL validation, stable channel IDs, preferences, language fallback and overrides, filtering, recent order, preview HLS transport, diagnostic classification/redaction, native surface bounds, playback session isolation, and HTTP source/variant probes against a local fixture server.
+
+See [docs/architecture.md](docs/architecture.md) for implementation details and [docs/testing.md](docs/testing.md) for runtime verification and current limitations.
+
+The initial local results are recorded in [docs/validation.md](docs/validation.md), including observed Windows playback and the checks still pending on other platforms.
+
+The native engine results are recorded in [docs/native-validation.md](docs/native-validation.md).
+
+Recovery, media-control and configuration validation is recorded in [docs/reliability-validation.md](docs/reliability-validation.md).
+
+## Playback and platform support
+
+Desktop audio/video decoding runs in libVLC and is independent of browser codec availability. Format support depends on the packaged VLC build and its plugins. Public channels can still fail because of offline servers, HTTP errors, region restrictions, encryption or DRM. Only HTTP/HTTPS playlist sources and stream URLs are currently accepted. The application forwards only the explicitly supported HTTP User-Agent and Referer directives; arbitrary VLC options are ignored.
+
+- **Windows x64:** WebView2 for the interface and the bundled VLC runtime for decoding and native video output. No separate VLC installation or browser codec pack is needed for the implemented media path.
+- **Linux:** WebKitGTK 4.1 for the interface; distribution libVLC packages and X11/XWayland for native embedding. On Wayland desktops, launch with `GDK_BACKEND=x11`. Pure Wayland native embedding is not implemented. Debian packages declare their VLC dependencies; the AppImage is not yet a self-contained VLC distribution.
+- **macOS 12+:** WKWebView for the interface and an embedded NSView for libVLC output. The runtime is copied from VLC.app during preparation. macOS packaging, signing and actual playback still require validation on a Mac.
+
+Channels may be offline, time-limited, geoblocked, or changed by their broadcaster. Country filters use `tvg-country` where supplied, otherwise a two-letter country suffix inferred from the channel identifier; this is directory metadata, not a guarantee of coverage or access. Counts represent stream entries, which may include variants of the same channel.
+
+## Sources and licensing
+
+PMTV source code is MIT licensed. The iptv-org directory is a separate project under its own [license](https://github.com/iptv-org/iptv/blob/master/LICENSE). Channel logos, broadcasts, and other third-party content belong to their respective owners. PMTV is not affiliated with iptv-org or any broadcaster.
+
+libVLC, VLC plugins, native dependencies and fonts retain their own licenses. Runtime notices and the original VLC notices are included with the packaged native runtime. Corresponding VLC sources are available from the matching version at [VideoLAN](https://download.videolan.org/pub/videolan/vlc/). PMTV's dynamic library boundary and `PMTV_LIBVLC_DIR` override permit replacement of the media runtime with a compatible libVLC 3 build.
+
+## Language convention
+
+All source code, identifiers, comments, technical documentation, and contributions use **English**. User-facing Spanish strings belong in the Spanish translation dictionary in `src/i18n.ts`. English is always the fallback.

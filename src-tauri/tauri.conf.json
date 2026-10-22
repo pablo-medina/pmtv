@@ -1,0 +1,63 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "PMTV",
+  "version": "0.1.0",
+  "identifier": "com.pablomedina.pmtv",
+  "build": {
+    "beforeDevCommand": "npm run dev",
+    "devUrl": "http://127.0.0.1:1420",
+    "beforeBuildCommand": "npm run build",
+    "frontendDist": "../dist"
+  },
+  "app": {
+    "windows": [
+      {
+        "label": "main",
+        "title": "PMTV",
+        "width": 1440,
+        "height": 940,
+        "minWidth": 960,
+        "minHeight": 680,
+        "backgroundColor": "#101112",
+        "center": true
+      }
+    ],
+    "security": {
+      "devCsp": "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https: http:; font-src 'self'; connect-src 'self' ipc: http://ipc.localhost https: http: ws://127.0.0.1:1420; media-src 'self' blob: https: http:; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; frame-src 'none'",
+      "csp": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https: http:; font-src 'self'; connect-src 'self' ipc: http://ipc.localhost https: http:; media-src 'self' blob: https: http:; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; frame-src 'none'"
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": "all",
+    "publisher": "Pablo Medina",
+    "copyright": "Copyright (c) 2026 Pablo Medina",
+    "category": "Entertainment",
+    "resources": {
+      "vlc-runtime/": "vlc-runtime/",
+      "../THIRD_PARTY_NOTICES.md": "THIRD_PARTY_NOTICES.md",
+      "../LICENSE": "LICENSE"
+    },
+    "linux": {
+      "deb": {
+        "depends": [
+          "libdbus-1-3",
+          "libvlc5",
+          "vlc-plugin-base",
+          "vlc-plugin-video-output",
+          "vlc-plugin-access-extra"
+        ]
+      }
+    },
+    "shortDescription": "Live television, beautifully simple.",
+    "longDescription": "Explore public television channels from around the world with PMTV. Search channels, save favorites, and bring your own M3U playlist.",
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.icns",
+      "icons/icon.ico"
+    ],
+    "macOS": { "minimumSystemVersion": "12.0" }
+  }
+}

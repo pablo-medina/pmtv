@@ -1,0 +1,45 @@
+import { listen } from '@tauri-apps/api/event';
+import { desktop } from './bridge';
+import type { MediaKeyMappings } from './types';
+
+export type PlayerCommand = 'play' | 'pause' | 'toggle';
+export type MediaCommand = PlayerCommand | 'next' | 'previous' | 'stop' | 'mute' | 'none';
+export const playerCommandEvent = 'pmtv-player-command';
+
+export function mapMediaKey(key: string, mappings: MediaKeyMappings): MediaCommand {
+  const binding =
+    key === 'play' || key === 'pause' || key === 'toggle'
+      ? 'playPause'
+      : key === 'next' || key === 'previous' || key === 'stop'
+        ? key
+        : null;
+  if (!binding) return 'none';
+  const action = mappings[binding];
+  return binding === 'playPause' && action === 'toggle' && (key === 'play' || key === 'pause')
+    ? key
+    : action;
+}
+
+export async function listenMediaKeys(handler: (key: string) => void): Promise<() => void> {
+  if (desktop) return listen<string>('media-key', (event) => handler(event.payload));
+  const keys: Record<string, string> = {
+    MediaPlayPause: 'toggle',
+    MediaPlay: 'play',
+    MediaPause: 'pause',
+    MediaTrackNext: 'next',
+    MediaTrackPrevious: 'previous',
+    MediaStop: 'stop',
+  };
+  const onKey = (event: KeyboardEvent) => {
+    if (!event.repeat && keys[event.key]) {
+      event.preventDefault();
+      handler(keys[event.key]);
+    }
+  };
+  window.addEventListener('keydown', onKey);
+  return () => window.removeEventListener('keydown', onKey);
+}
+
+export function sendPlayerCommand(command: PlayerCommand) {
+  window.dispatchEvent(new CustomEvent(playerCommandEvent, { detail: command }));
+}

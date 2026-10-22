@@ -1,0 +1,43 @@
+{
+  "name": "pmtv",
+  "private": true,
+  "version": "0.1.0",
+  "description": "A beautiful, open-source window to live television around the world.",
+  "author": "Pablo Medina",
+  "license": "MIT",
+  "type": "module",
+  "scripts": {
+    "native:prepare": "node scripts/prepare-native.mjs",
+    "desktop:dev": "npm run native:prepare && tauri dev",
+    "desktop:build": "npm run native:prepare && tauri build && npm run native:stage",
+    "native:stage": "node scripts/stage-native.mjs",
+    "package:portable": "node scripts/package-portable.mjs",
+    "dev": "vite --host 127.0.0.1",
+    "build": "tsc -b && vite build",
+    "preview": "vite preview --host 127.0.0.1",
+    "test": "vitest run",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "tauri": "tauri"
+  },
+  "dependencies": {
+    "@fontsource-variable/dm-sans": "^5.2.8",
+    "@fontsource-variable/manrope": "^5.2.8",
+    "@tauri-apps/api": "^2.12.4",
+    "@tauri-apps/plugin-http": "^2.8.3",
+    "hls.js": "^1.7.3",
+    "lucide-react": "^0.577.0",
+    "react": "^19.2.0",
+    "react-dom": "^19.2.0"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2.12.3",
+    "@types/react": "^19.2.0",
+    "@types/react-dom": "^19.2.0",
+    "@vitejs/plugin-react": "^5.1.0",
+    "prettier": "^3.9.10",
+    "typescript": "^5.9.3",
+    "vite": "^7.3.1",
+    "vitest": "^4.1.0"
+  }
+}
