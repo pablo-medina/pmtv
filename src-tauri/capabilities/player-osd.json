@@ -3,5 +3,12 @@
   "identifier": "player-osd-capability",
   "description": "Allow the local player overlay to receive control state without network permissions.",
   "windows": ["player-osd"],
-  "permissions": ["core:event:allow-listen", "core:event:allow-unlisten"]
+  "permissions": [
+    "core:event:allow-listen",
+    "core:event:allow-unlisten",
+    "core:menu:allow-new",
+    "core:menu:allow-items",
+    "core:menu:allow-popup",
+    "core:resources:allow-close"
+  ]
 }

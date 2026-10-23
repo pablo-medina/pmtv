@@ -5,6 +5,7 @@ import { PlaybackOsd } from './PlaybackOsd';
 import { translator } from './i18n';
 import { useFullscreenOsd } from './useFullscreenOsd';
 import type { NativeOsdAction, NativeOsdPacket } from './native-osd';
+import { popupMenu } from './native-menus';
 
 export function NativeOsdWindow() {
   const [packet, setPacket] = useState<NativeOsdPacket>({ revision: -1, view: null });
@@ -18,7 +19,9 @@ export function NativeOsdWindow() {
       | { kind: 'toggle' | 'next' | 'previous' },
   ) => {
     if (!view) return;
-    void invoke('player_osd_action', { action: { ...command, sessionId: view.sessionId } })
+    void invoke('player_osd_action', {
+      action: { ...command, sessionId: view.sessionId },
+    })
       .then(() => setControlError(false))
       .catch(() => setControlError(true));
   };
@@ -46,7 +49,8 @@ export function NativeOsdWindow() {
     let active = true;
     let unlisten: (() => void) | undefined;
     const receive = (next: NativeOsdPacket) => {
-      if (active) setPacket((current) => (next.revision >= current.revision ? next : current));
+      if (active)
+        setPacket((current) => (next.revision >= current.revision ? next : current));
     };
     void listen<NativeOsdPacket>('player-osd-state', (event) => receive(event.payload))
       .then(async (cleanup) => {
@@ -90,7 +94,10 @@ export function NativeOsdWindow() {
         if (event.key.toLowerCase() === 'f') {
           event.preventDefault();
           actionRef.current({ kind: 'fullscreen', fullscreen: !view.fullscreen });
-        } else if (event.code === 'Space' && !(event.target instanceof HTMLButtonElement)) {
+        } else if (
+          event.code === 'Space' &&
+          !(event.target instanceof HTMLButtonElement)
+        ) {
           event.preventDefault();
           actionRef.current({ kind: 'toggle' });
         }
@@ -108,6 +115,30 @@ export function NativeOsdWindow() {
       onKeyDownCapture={osd.onKeyDown}
       onFocusCapture={osd.onFocus}
       onBlurCapture={osd.onBlur}
+      onContextMenu={(event) => {
+        event.preventDefault();
+        if (!view) return;
+        const t = translator(view.language);
+        osd.reveal();
+        void popupMenu(event, [
+          {
+            text: t(view.paused ? 'play' : 'pause'),
+            action: () => action({ kind: 'toggle' }),
+          },
+          { text: t('previous'), action: () => action({ kind: 'previous' }) },
+          { text: t('next'), action: () => action({ kind: 'next' }) },
+          { item: 'Separator' },
+          {
+            text: t(view.muted ? 'unmute' : 'mute'),
+            action: () =>
+              action({ kind: 'volume', volume: view.volume, muted: !view.muted }),
+          },
+          {
+            text: t(view.fullscreen ? 'exitFullscreen' : 'fullscreen'),
+            action: () => action({ kind: 'fullscreen', fullscreen: !view.fullscreen }),
+          },
+        ]).catch(() => setControlError(true));
+      }}
     >
       {view && (
         <PlaybackOsd

@@ -20,6 +20,8 @@ Run the commands in the README. Unit tests are offline and deterministic; public
 12. Test an HTTP 403/404 source and a broken variant playlist. Verify HTTP status diagnostics rather than a false missing-codec message. Try a genuinely unsupported format and inspect technical details.
 13. Change channels rapidly while requests are pending. Verify delayed pause/volume/stop commands cannot affect a later selection. Close the window during playback and during a failed connection; verify the process terminates.
 14. Test the packaged executable with its runtime folder independently of the developer's VLC installation and the Vite server. Verify a missing runtime produces a clear installation error.
+15. Confirm startup is maximized. Restore, drag the custom title bar, double-click it, minimize/reactivate, resize from all edges/corners, and close. Confirm the maximize/restore icon tracks changes made through both the buttons and the operating system. Repeat at different display scales and across monitors; resizing must remain disabled in full screen.
+16. Right-click a channel, playing video (including full screen with hidden controls), search/source fields, selected text, settings, and the library background. Confirm native context-specific actions, working clipboard operations, no WebView reload/inspect menu, and visible popups near all screen edges. Verify delayed playback menu commands cannot affect a replacement session.
 
 ## Platform coverage
 

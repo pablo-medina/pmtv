@@ -1,4 +1,11 @@
-import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  useCallback,
+  useDeferredValue,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import {
   ArrowDown,
   Check,
@@ -21,6 +28,9 @@ import { categoryName, countryName, resolveLanguage, translator } from './i18n';
 import { ChannelLogo } from './ChannelLogo';
 import { BroadcastClock } from './BroadcastClock';
 import { Player } from './Player';
+import { TitleBar } from './TitleBar';
+import { popupMenu, textMenu } from './native-menus';
+import { desktop } from './bridge';
 import { listenMediaKeys, mapMediaKey, sendPlayerCommand } from './media-controls';
 import { DEFAULT_PLAYLIST, defaultPreferences } from './types';
 import type {
@@ -47,6 +57,7 @@ export default function App() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [saveError, setSaveError] = useState(false);
+  const [menuError, setMenuError] = useState(false);
   const [sourceDraft, setSourceDraft] = useState(DEFAULT_PLAYLIST);
   const [sourceInvalid, setSourceInvalid] = useState(false);
   const [configPath, setConfigPath] = useState('');
@@ -142,7 +153,10 @@ export default function App() {
   const countries = useMemo(() => {
     const counts = new Map<string, number>();
     for (const channel of channels)
-      counts.set(channel.country ?? 'other', (counts.get(channel.country ?? 'other') ?? 0) + 1);
+      counts.set(
+        channel.country ?? 'other',
+        (counts.get(channel.country ?? 'other') ?? 0) + 1,
+      );
     return [...counts.entries()].sort(([a], [b]) =>
       countryName(a === 'other' ? null : a, language).localeCompare(
         countryName(b === 'other' ? null : b, language),
@@ -167,9 +181,20 @@ export default function App() {
         favorites: preferences.favorites,
         recent: preferences.recent,
       }),
-    [channels, deferredSearch, country, category, view, preferences.favorites, preferences.recent],
+    [
+      channels,
+      deferredSearch,
+      country,
+      category,
+      view,
+      preferences.favorites,
+      preferences.recent,
+    ],
   );
-  const favoriteIds = useMemo(() => new Set(preferences.favorites), [preferences.favorites]);
+  const favoriteIds = useMemo(
+    () => new Set(preferences.favorites),
+    [preferences.favorites],
+  );
   const formatNumber = (number: number) => number.toLocaleString(language);
   const toggleFavorite = (id: string) =>
     setPreferences((current) => ({
@@ -193,7 +218,9 @@ export default function App() {
   const stepChannel = (direction: number) => {
     if (!filtered.length) return;
     const index = filtered.findIndex((channel) => channel.id === selected?.id);
-    setSelected(filtered[(Math.max(0, index) + direction + filtered.length) % filtered.length]);
+    setSelected(
+      filtered[(Math.max(0, index) + direction + filtered.length) % filtered.length],
+    );
   };
   const mediaHandler = useRef<(key: string) => void>(() => {});
   mediaHandler.current = (key) => {
@@ -250,18 +277,92 @@ export default function App() {
   };
 
   const navItems = [
-    { id: 'all' as const, label: t('allChannels'), Icon: TvMinimalPlay, count: channels.length },
+    {
+      id: 'all' as const,
+      label: t('allChannels'),
+      Icon: TvMinimalPlay,
+      count: channels.length,
+    },
     {
       id: 'favorites' as const,
       label: t('favorites'),
       Icon: Heart,
       count: preferences.favorites.length,
     },
-    { id: 'recent' as const, label: t('recent'), Icon: Clock3, count: preferences.recent.length },
+    {
+      id: 'recent' as const,
+      label: t('recent'),
+      Icon: Clock3,
+      count: preferences.recent.length,
+    },
   ];
 
   return (
-    <div className="app-shell">
+    <div
+      className="app-shell"
+      onContextMenu={(event) => {
+        if (!desktop) return;
+        event.preventDefault();
+        const target = event.target as Element;
+        const text = textMenu(target, t);
+        const channel = channels.find(
+          (item) =>
+            item.id ===
+            target.closest('[data-channel-id]')?.getAttribute('data-channel-id'),
+        );
+        const items =
+          text ??
+          (target.closest('dialog')
+            ? [{ text: t('close'), action: () => settingsRef.current?.close() }]
+            : channel
+              ? [
+                  { text: t('play'), action: () => setSelected(channel) },
+                  {
+                    text: t(
+                      favoriteIds.has(channel.id) ? 'removeFavorite' : 'addFavorite',
+                    ),
+                    action: () => toggleFavorite(channel.id),
+                  },
+                ]
+              : target.closest('.watch-column') && selected
+                ? [
+                    {
+                      text: t('mediaPlayPause'),
+                      action: () => sendPlayerCommand('toggle'),
+                    },
+                    { text: t('previous'), action: () => stepChannel(-1) },
+                    { text: t('next'), action: () => stepChannel(1) },
+                    { text: t('mediaStop'), action: () => setSelected(null) },
+                    { item: 'Separator' as const },
+                    {
+                      text: t(
+                        favoriteIds.has(selected.id) ? 'removeFavorite' : 'addFavorite',
+                      ),
+                      action: () => toggleFavorite(selected.id),
+                    },
+                  ]
+                : [
+                    {
+                      text: t('refresh'),
+                      enabled: !loading && hydrated,
+                      action: () => {
+                        void fetchChannels(preferences.playlistUrl);
+                      },
+                    },
+                    {
+                      text: t('resetFilters'),
+                      enabled: !!(search || country || category),
+                      action: resetFilters,
+                    },
+                    { item: 'Separator' as const },
+                    { text: t('settings'), action: showSettings },
+                  ]);
+        void popupMenu(event, items)
+          .then(() => setMenuError(false))
+          .catch(() => setMenuError(true));
+      }}
+    >
+      <TitleBar language={language} />
       <header className="app-toolbar">
         <a
           className="brand"
@@ -316,6 +417,11 @@ export default function App() {
       </header>
 
       <main className="main-content">
+        {menuError && (
+          <div className="notice" role="alert">
+            {t('menuError')}
+          </div>
+        )}
         {saveError && (
           <div className="notice" role="alert">
             {t('saveError')}
@@ -427,7 +533,9 @@ export default function App() {
                   <button
                     className="button secondary"
                     onClick={() =>
-                      hydrated ? void fetchChannels(preferences.playlistUrl) : location.reload()
+                      hydrated
+                        ? void fetchChannels(preferences.playlistUrl)
+                        : location.reload()
                     }
                   >
                     <RefreshCw size={14} />
@@ -462,6 +570,7 @@ export default function App() {
                   {filtered.slice(0, limit).map((channel, index) => (
                     <div
                       key={channel.id}
+                      data-channel-id={channel.id}
                       className={`channel-row ${selected?.id === channel.id ? 'selected' : ''}`}
                     >
                       <button
@@ -544,13 +653,16 @@ export default function App() {
       </main>
       <footer className="app-statusbar">
         <span className="catalog-status">
-          <span className={`status-dot ${error ? 'has-error' : loading ? 'is-loading' : ''}`} />
+          <span
+            className={`status-dot ${error ? 'has-error' : loading ? 'is-loading' : ''}`}
+          />
           {t(loading ? 'refreshing' : error ? 'directoryUnavailable' : 'directoryReady')}
         </span>
         <span className="status-count">
           {formatNumber(channels.length)} {t('channels')}
           <i />
-          {formatNumber(countries.filter(([code]) => code !== 'other').length)} {t('countries')}
+          {formatNumber(countries.filter(([code]) => code !== 'other').length)}{' '}
+          {t('countries')}
         </span>
         <button
           className="status-refresh"
@@ -571,6 +683,11 @@ export default function App() {
           if (event.target === event.currentTarget) settingsRef.current?.close();
         }}
       >
+        {desktop && (
+          <div className="dialog-window-chrome">
+            <TitleBar language={language} />
+          </div>
+        )}
         <div className="dialog-inner">
           <header>
             <span className="dialog-title">
@@ -630,7 +747,8 @@ export default function App() {
                       ...current,
                       mediaKeys: {
                         ...current.mediaKeys,
-                        [key as keyof MediaKeyMappings]: event.target.value as MediaAction,
+                        [key as keyof MediaKeyMappings]: event.target
+                          .value as MediaAction,
                       },
                     }))
                   }
@@ -715,7 +833,11 @@ export default function App() {
                 {t('restoreSource')}
               </button>
               <button className="button primary" type="submit" disabled={loading}>
-                {loading ? <LoaderCircle size={15} className="spin" /> : <Check size={15} />}
+                {loading ? (
+                  <LoaderCircle size={15} className="spin" />
+                ) : (
+                  <Check size={15} />
+                )}
                 {t('applySource')}
               </button>
             </div>

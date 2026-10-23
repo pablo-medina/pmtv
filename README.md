@@ -9,6 +9,8 @@ Created by **Pablo Medina**. Licensed under **MIT**.
 ## Features
 
 - A player-focused desktop interface with a full-height video workspace, a searchable channel sidebar, compact library navigation, and a local clock.
+- A consistent custom desktop title bar with native dragging, edge/corner resizing, minimize, maximize/restore, and close controls. The window starts maximized. Right-clicking the title bar opens the Windows system menu or a native window-action popup on Linux/macOS.
+- Native context menus for channels, playback, text editing, and the library, replacing the embedded browser's menus. Native popup placement follows the monitor work area and avoids webview clipping.
 - The [iptv-org public playlist](https://github.com/iptv-org/iptv) as the default directory, loaded from `https://iptv-org.github.io/iptv/index.m3u`.
 - Custom HTTP/HTTPS extended M3U channel playlists.
 - Accent-insensitive search, country and category filters, favorites, and recently watched channels.
@@ -87,6 +89,8 @@ The initial local results are recorded in [docs/validation.md](docs/validation.m
 The native engine results are recorded in [docs/native-validation.md](docs/native-validation.md).
 
 Recovery, media-control and configuration validation is recorded in [docs/reliability-validation.md](docs/reliability-validation.md).
+
+Custom window chrome and native context-menu validation is recorded in [docs/window-ui-validation.md](docs/window-ui-validation.md).
 
 ## Playback and platform support
 

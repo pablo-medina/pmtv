@@ -1,6 +1,15 @@
 import type { Language, LanguagePreference } from './types';
 
 const en = {
+  windowMinimize: 'Minimize',
+  windowMaximize: 'Maximize',
+  windowRestore: 'Restore',
+  windowControlError: 'The window operation failed. Try again.',
+  menuCut: 'Cut',
+  menuCopy: 'Copy',
+  menuPaste: 'Paste',
+  menuSelectAll: 'Select all',
+  menuError: 'The context menu could not be opened. Try again.',
   tagline: 'A world worth watching.',
   watchWorkspace: 'PLAYER',
   directoryReady: 'Channel directory loaded',
@@ -120,6 +129,15 @@ export type TranslationKey = keyof typeof en;
 type Dictionary = Record<TranslationKey, string>;
 
 const es: Dictionary = {
+  windowMinimize: 'Minimizar',
+  windowMaximize: 'Maximizar',
+  windowRestore: 'Restaurar',
+  windowControlError: 'No se pudo realizar la acción de ventana. Intentá de nuevo.',
+  menuCut: 'Cortar',
+  menuCopy: 'Copiar',
+  menuPaste: 'Pegar',
+  menuSelectAll: 'Seleccionar todo',
+  menuError: 'No se pudo abrir el menú contextual. Intentá de nuevo.',
   tagline: 'Un mundo que vale la pena ver.',
   watchWorkspace: 'REPRODUCTOR',
   directoryReady: 'Directorio de canales cargado',

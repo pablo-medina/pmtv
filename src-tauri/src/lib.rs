@@ -2,6 +2,7 @@ mod config;
 mod media_controls;
 mod player;
 mod playlist;
+mod window_ui;
 
 use config::Preferences;
 use playlist::{http_url, parse_playlist, Channel};
@@ -147,6 +148,7 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             bootstrap,
+            window_ui::window_system_menu,
             save_preferences,
             load_playlist,
             player::player_status,

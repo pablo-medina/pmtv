@@ -85,6 +85,132 @@ select option {
   grid-template-rows: 68px minmax(0, 1fr) 32px;
   overflow: hidden;
 }
+.desktop-app .app-shell {
+  grid-template-rows: 34px 68px minmax(0, 1fr) 32px;
+}
+.titlebar {
+  display: flex;
+  background: #101215;
+  color: var(--muted);
+  border-bottom: 1px solid #ffffff08;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.titlebar-inactive {
+  color: #747881;
+}
+.titlebar-drag {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 14px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.5px;
+}
+.titlebar-drag > svg {
+  color: var(--accent);
+}
+.titlebar-error {
+  margin-left: auto;
+  color: var(--danger);
+  letter-spacing: 0;
+}
+.window-controls {
+  display: flex;
+  height: 33px;
+}
+.window-controls button {
+  display: grid;
+  place-items: center;
+  width: 46px;
+  background: transparent;
+  border-radius: 0;
+  color: inherit;
+}
+.window-controls svg {
+  width: 13px;
+  height: 13px;
+  stroke-width: 1.5;
+}
+.window-controls button:hover {
+  background: #ffffff14;
+  color: #fff;
+}
+.window-controls .window-close:hover {
+  background: #c42b1c;
+  color: #fff;
+}
+.window-controls button:focus-visible {
+  outline-offset: -3px;
+}
+.window-resize-frame {
+  position: fixed;
+  inset: 0;
+  z-index: 10000;
+  pointer-events: none;
+}
+.window-resize-edge {
+  position: absolute;
+  pointer-events: auto;
+}
+.resize-North {
+  top: 0;
+  left: 7px;
+  right: 7px;
+  height: 4px;
+  cursor: n-resize;
+}
+.resize-South {
+  bottom: 0;
+  left: 7px;
+  right: 7px;
+  height: 4px;
+  cursor: s-resize;
+}
+.resize-East {
+  right: 0;
+  top: 7px;
+  bottom: 7px;
+  width: 4px;
+  cursor: e-resize;
+}
+.resize-West {
+  left: 0;
+  top: 7px;
+  bottom: 7px;
+  width: 4px;
+  cursor: w-resize;
+}
+.resize-NorthEast,
+.resize-NorthWest,
+.resize-SouthEast,
+.resize-SouthWest {
+  width: 7px;
+  height: 7px;
+}
+.resize-NorthEast {
+  top: 0;
+  right: 0;
+  cursor: ne-resize;
+}
+.resize-NorthWest {
+  top: 0;
+  left: 0;
+  cursor: nw-resize;
+}
+.resize-SouthEast {
+  bottom: 0;
+  right: 0;
+  cursor: se-resize;
+}
+.resize-SouthWest {
+  bottom: 0;
+  left: 0;
+  cursor: sw-resize;
+}
 .app-toolbar {
   display: flex;
   align-items: center;
@@ -993,7 +1119,9 @@ select option {
   position: absolute;
   inset: 0;
   overflow: hidden;
-  background: transparent;
+  /* A nonzero alpha keeps the transparent native window hit-testable over video,
+     even after the visible controls fade out (Windows layered-window behavior). */
+  background: rgb(0 0 0 / 0.004);
   user-select: none;
 }
 .player-osd-layer .player-top {
@@ -1146,6 +1274,18 @@ select option {
 .settings-dialog::backdrop {
   background: #05070bbd;
   backdrop-filter: blur(7px);
+}
+.dialog-window-chrome {
+  /* HTML modal dialogs make the rest of the document inert. Keep the window
+     controls in the modal top layer so chrome remains operable during settings. */
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 34px;
+}
+.dialog-window-chrome .titlebar {
+  height: 34px;
 }
 .dialog-inner {
   padding: 24px 28px;
