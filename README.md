@@ -21,6 +21,7 @@ Created by **Pablo Medina**. Licensed under **MIT**.
 - Automatic stream recovery with bounded backoff, output-stall detection and advertisement-tolerant buffering.
 - Full-screen controls that fade and slide away after 3.2 seconds of inactivity and return on pointer or keyboard activity. Controls remain available while paused or when interacting with them, including keyboard navigation. A transparent native overlay draws the OSD above the video; showing or hiding it never resizes the picture. Reduced-motion preferences disable the animation.
 - Native operating-system media keys with customizable actions in Settings.
+- The screen stays on and the computer stays out of idle sleep while a channel is playing or buffering. Pausing, stopping or a failed stream releases the request after 10 seconds.
 - Complete English and Spanish UI translations, including country and known category names.
 - Operating system language detection on first launch: Spanish for `es` locales, English for all other languages. Manual language overrides persist.
 - A dedicated `pmtv.config.json` in the operating system application data directory, created automatically and excluded from Git. No account or telemetry.

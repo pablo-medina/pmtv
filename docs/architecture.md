@@ -48,6 +48,8 @@ Rust validates loaded and saved values and creates the configuration file on fir
 
 `souvlaki` connects native OS media controls to a single `media-key` event: Windows SMTC, Linux MPRIS/D-Bus, and macOS MPRemoteCommandCenter. The Settings dialog maps play/pause, next track, previous track and stop to playback, channel navigation, mute or no action. Explicit OS play and pause commands retain their direction with the default mapping. Native media state and channel metadata are updated on the UI thread. Volume keys keep their normal operating-system behavior. The active channel guide determines previous/next navigation. The browser preview accepts focused multimedia key events as a separate path.
 
+A `pmtv-power` thread reads the playback snapshot once per second and keeps the display awake while a session is `playing` or `buffering`. It acquires the request immediately and releases it after 10 seconds without playback, so channel changes and short stalls do not flap it. Windows uses `SetThreadExecutionState` on that thread, macOS an IOKit `PreventUserIdleDisplaySleep` assertion, and Linux the `org.freedesktop.portal.Inhibit` D-Bus portal (idle and suspend) with `org.freedesktop.ScreenSaver.Inhibit` as a fallback. Desktops that provide neither keep their normal power behavior. The browser preview does not request a wake lock.
+
 The Rust `sys-locale` crate detects the OS locale. `resolveLanguage` uses Spanish when system mode receives an `es` locale, with English as the fallback. Explicit overrides win. Both dictionaries have the same TypeScript key set, preventing missing Spanish keys at compile time. Country labels use `Intl.DisplayNames`; unknown custom category labels retain the source text.
 
 ## Desktop window and context menus

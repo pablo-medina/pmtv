@@ -2,6 +2,7 @@ mod diagnostics;
 #[cfg(target_os = "linux")]
 mod frames;
 pub mod osd;
+mod power;
 mod probe;
 mod recovery;
 mod surface;
@@ -111,6 +112,7 @@ impl Service {
         let (tx, rx) = mpsc::channel();
         let snapshot = Arc::new(Mutex::new(Snapshot::default()));
         let shared = snapshot.clone();
+        power::spawn(Arc::downgrade(&snapshot));
         let directories = runtime_directories(resource_dir);
         let handle = surface.as_ref().ok().copied();
         std::thread::Builder::new()
