@@ -8,6 +8,12 @@ use std::{
 
 type Handle = *mut c_void;
 
+/// Where libVLC sends video: a native window handle, or the Linux frame store.
+#[cfg(not(target_os = "linux"))]
+pub type Drawable = usize;
+#[cfg(target_os = "linux")]
+pub type Drawable = std::sync::Arc<super::frames::Store>;
+
 // libvlc_media_stats_t from the libVLC 3 public ABI (15 fields, 60 bytes).
 #[repr(C)]
 #[derive(Default)]
@@ -28,6 +34,48 @@ struct MediaStats {
     sent_bytes: c_int,
     send_bitrate: f32,
 }
+
+// Leading fields of libvlc_media_track_t and libvlc_video_track_t (libVLC 3 ABI).
+#[cfg(target_os = "linux")]
+#[repr(C)]
+struct MediaTrack {
+    codec: u32,
+    original_fourcc: u32,
+    id: c_int,
+    kind: c_int,
+    profile: c_int,
+    level: c_int,
+    video: *const VideoTrack,
+}
+
+#[cfg(target_os = "linux")]
+#[repr(C)]
+struct VideoTrack {
+    height: u32,
+    width: u32,
+    sar_num: u32,
+    sar_den: u32,
+}
+
+#[cfg(target_os = "linux")]
+type LockCallback = unsafe extern "C" fn(*mut c_void, *mut *mut c_void) -> *mut c_void;
+#[cfg(target_os = "linux")]
+type UnlockCallback = unsafe extern "C" fn(*mut c_void, *mut c_void, *const *mut c_void);
+#[cfg(target_os = "linux")]
+type DisplayCallback = unsafe extern "C" fn(*mut c_void, *mut c_void);
+#[cfg(target_os = "linux")]
+type FormatCallback = unsafe extern "C" fn(
+    *mut *mut c_void,
+    *mut c_char,
+    *mut c_uint,
+    *mut c_uint,
+    *mut c_uint,
+    *mut c_uint,
+) -> c_uint;
+#[cfg(target_os = "linux")]
+type CleanupCallback = unsafe extern "C" fn(*mut c_void);
+#[cfg(target_os = "linux")]
+use std::ffi::c_uint;
 
 pub struct Api {
     _library: Library,
@@ -59,7 +107,22 @@ pub struct Api {
     #[cfg(target_os = "macos")]
     drawable: unsafe extern "C" fn(Handle, Handle),
     #[cfg(target_os = "linux")]
-    drawable: unsafe extern "C" fn(Handle, u32),
+    video_callbacks: unsafe extern "C" fn(
+        Handle,
+        Option<LockCallback>,
+        Option<UnlockCallback>,
+        Option<DisplayCallback>,
+        *mut c_void,
+    ),
+    #[cfg(target_os = "linux")]
+    video_format_callbacks:
+        unsafe extern "C" fn(Handle, Option<FormatCallback>, Option<CleanupCallback>),
+    #[cfg(target_os = "linux")]
+    video_track: unsafe extern "C" fn(Handle) -> c_int,
+    #[cfg(target_os = "linux")]
+    tracks_get: unsafe extern "C" fn(Handle, *mut *mut *mut MediaTrack) -> c_uint,
+    #[cfg(target_os = "linux")]
+    tracks_release: unsafe extern "C" fn(*mut *mut MediaTrack, c_uint),
 }
 
 extern "C" {
@@ -111,7 +174,15 @@ impl Api {
             #[cfg(target_os = "macos")]
             drawable: symbol!("libvlc_media_player_set_nsobject"),
             #[cfg(target_os = "linux")]
-            drawable: symbol!("libvlc_media_player_set_xwindow"),
+            video_callbacks: symbol!("libvlc_video_set_callbacks"),
+            #[cfg(target_os = "linux")]
+            video_format_callbacks: symbol!("libvlc_video_set_format_callbacks"),
+            #[cfg(target_os = "linux")]
+            video_track: symbol!("libvlc_video_get_track"),
+            #[cfg(target_os = "linux")]
+            tracks_get: symbol!("libvlc_media_tracks_get"),
+            #[cfg(target_os = "linux")]
+            tracks_release: symbol!("libvlc_media_tracks_release"),
             _library: library,
         })
     }
@@ -123,12 +194,15 @@ pub struct Engine {
     player: Handle,
     media: Handle,
     logs: Box<LogBuffer>,
+    #[cfg(target_os = "linux")]
+    frames: std::sync::Arc<super::frames::Store>,
     pub version: String,
 }
 
 impl Engine {
-    // All Engine access is confined to one worker. Native video rendering remains in libVLC.
-    pub fn load(directories: &[PathBuf], drawable: usize) -> Result<Self, Diagnostic> {
+    // All Engine access is confined to one worker. On Windows and macOS libVLC renders into
+    // the native surface; on Linux it decodes into `frames`, which the GTK surface paints.
+    pub fn load(directories: &[PathBuf], drawable: Drawable) -> Result<Self, Diagnostic> {
         #[cfg(windows)]
         let name = "libvlc.dll";
         #[cfg(target_os = "linux")]
@@ -161,7 +235,7 @@ impl Engine {
         Err(error)
     }
 
-    unsafe fn create(api: Api, drawable: usize) -> Result<Self, Diagnostic> {
+    unsafe fn create(api: Api, drawable: Drawable) -> Result<Self, Diagnostic> {
         let version = CStr::from_ptr((api.version)())
             .to_string_lossy()
             .into_owned();
@@ -209,7 +283,18 @@ impl Engine {
         #[cfg(any(windows, target_os = "macos"))]
         (api.drawable)(player, drawable as Handle);
         #[cfg(target_os = "linux")]
-        (api.drawable)(player, drawable as u32);
+        {
+            use super::frames;
+            let opaque = std::sync::Arc::as_ptr(&drawable) as *mut c_void;
+            (api.video_callbacks)(
+                player,
+                Some(frames::lock),
+                Some(frames::unlock),
+                Some(frames::display),
+                opaque,
+            );
+            (api.video_format_callbacks)(player, Some(frames::setup), Some(frames::cleanup));
+        }
         (api.video_input)(player, 0);
         (api.key_input)(player, 0);
         Ok(Self {
@@ -218,6 +303,8 @@ impl Engine {
             player,
             media: std::ptr::null_mut(),
             logs,
+            #[cfg(target_os = "linux")]
+            frames: drawable,
             version,
         })
     }
@@ -280,8 +367,38 @@ impl Engine {
             (self.api.mute)(self.player, i32::from(muted));
         }
     }
+    // Publishes the selected video track's sample aspect ratio for the Linux painter.
+    #[cfg(target_os = "linux")]
+    fn update_aspect(&self) {
+        if self.media.is_null() || self.frames.sar_known() {
+            return;
+        }
+        unsafe {
+            let selected = (self.api.video_track)(self.player);
+            let mut tracks = std::ptr::null_mut();
+            let count = (self.api.tracks_get)(self.media, &mut tracks);
+            if tracks.is_null() {
+                return;
+            }
+            for index in 0..count as usize {
+                let track = &**tracks.add(index);
+                // libvlc_track_video == 1
+                if track.kind == 1
+                    && !track.video.is_null()
+                    && (selected < 0 || track.id == selected)
+                {
+                    let video = &*track.video;
+                    self.frames.set_sar(video.sar_num, video.sar_den);
+                    break;
+                }
+            }
+            (self.api.tracks_release)(tracks, count);
+        }
+    }
     pub fn sample(&self) -> Sample {
         let (mut width, mut height) = (0, 0);
+        #[cfg(target_os = "linux")]
+        self.update_aspect();
         unsafe {
             (self.api.video_size)(self.player, 0, &mut width, &mut height);
             let mut stats = MediaStats::default();

@@ -161,25 +161,26 @@ mod platform {
 
 #[cfg(target_os = "linux")]
 mod platform {
+    use super::super::frames::{self, Store};
     use super::*;
-    use gtk::{glib::translate::ToGlibPtr, prelude::*};
+    use gtk::{cairo, glib, prelude::*};
+    use std::{cell::RefCell, sync::Arc};
+
+    // Video is painted by GTK from libVLC callbacks, so it works on Wayland and X11 alike.
     struct View {
         fixed: gtk::Fixed,
         area: gtk::DrawingArea,
+        osd: RefCell<Option<gtk::Widget>>,
     }
-    #[link(name = "gdk-3")]
-    extern "C" {
-        fn gdk_x11_window_get_xid(window: *mut std::ffi::c_void) -> std::ffi::c_ulong;
+
+    fn view(surface: Surface) -> &'static View {
+        unsafe { &*(surface.object as *const View) }
     }
+
     pub fn create(window: &WebviewWindow) -> Result<Surface, Diagnostic> {
         let vbox = window
             .default_vbox()
             .map_err(|e| Diagnostic::new("surface", e.to_string()))?;
-        let display = gtk::gdk::Display::default()
-            .ok_or_else(|| Diagnostic::new("surface", "No GDK display is available"))?;
-        if !display.type_().name().contains("X11") {
-            return Err(Diagnostic::new("surface", "libVLC 3 native embedding requires X11/XWayland. Start PMTV with GDK_BACKEND=x11 on a Wayland desktop"));
-        }
         let content = vbox
             .children()
             .last()
@@ -190,46 +191,170 @@ mod platform {
         overlay.add(&content);
         let fixed = gtk::Fixed::new();
         overlay.add_overlay(&fixed);
+        // Pointer input reaches the interface except where a video or OSD widget sits.
+        overlay.set_overlay_pass_through(&fixed, true);
         let area = gtk::DrawingArea::new();
         area.set_size_request(1, 1);
         fixed.put(&area, 0, 0);
         vbox.pack_start(&overlay, true, true, 0);
         overlay.show_all();
-        area.realize();
-        let gdk_window = area.window().ok_or_else(|| {
-            Diagnostic::new("surface", "Cannot create the native X11 video window")
-        })?;
-        let raw: *mut gtk::gdk::ffi::GdkWindow = gdk_window.to_glib_none().0;
-        let xid = unsafe { gdk_x11_window_get_xid(raw.cast()) };
         area.hide();
+
+        let target = glib::SendWeakRef::from(area.downgrade());
+        let store = Arc::new(Store::new(move || {
+            let target = target.clone();
+            glib::MainContext::default().invoke(move || {
+                if let Some(area) = target.upgrade() {
+                    area.queue_draw();
+                }
+            });
+        }));
+        let painter = store.clone();
+        area.connect_draw(move |area, context| {
+            paint(
+                &painter,
+                context,
+                area.allocated_width(),
+                area.allocated_height(),
+            );
+            glib::Propagation::Stop
+        });
         Ok(Surface {
-            drawable: xid as usize,
-            object: Box::into_raw(Box::new(View { fixed, area })) as usize,
+            drawable: Arc::into_raw(store) as usize,
+            object: Box::into_raw(Box::new(View {
+                fixed,
+                area,
+                osd: RefCell::new(None),
+            })) as usize,
         })
     }
-    pub fn update(surface: Surface, bounds: Bounds, window: &WebviewWindow) {
-        let object = unsafe { &*(surface.object as *const View) };
-        let scale = window.scale_factor().unwrap_or(1.0);
-        object.fixed.move_(
-            &object.area,
+
+    fn paint(store: &Store, context: &cairo::Context, width: i32, height: i32) {
+        context.set_source_rgb(0.0, 0.0, 0.0);
+        let _ = context.paint();
+        store.with_front(|frame, sar| {
+            let Some((x, y, w, h)) = frames::fit(
+                frame.width,
+                frame.height,
+                sar,
+                f64::from(width),
+                f64::from(height),
+            ) else {
+                return;
+            };
+            if frame.is_empty() {
+                return;
+            }
+            // The image borrows the locked frame and is finished before the lock is released.
+            let Ok(image) = (unsafe {
+                cairo::ImageSurface::create_for_data_unsafe(
+                    frame.data.as_mut_ptr(),
+                    cairo::Format::Rgb24,
+                    frame.width as i32,
+                    frame.height as i32,
+                    frame.stride as i32,
+                )
+            }) else {
+                return;
+            };
+            let _ = context.save();
+            context.translate(x, y);
+            context.scale(w / f64::from(frame.width), h / f64::from(frame.height));
+            if context.set_source_surface(&image, 0.0, 0.0).is_ok() {
+                context.source().set_filter(cairo::Filter::Bilinear);
+                let _ = context.paint();
+            }
+            let _ = context.restore();
+            image.finish();
+        });
+    }
+
+    pub fn drawable(surface: Surface) -> Arc<Store> {
+        let store = surface.drawable as *const Store;
+        unsafe {
+            Arc::increment_strong_count(store);
+            Arc::from_raw(store)
+        }
+    }
+
+    fn place(widget: &impl IsA<gtk::Widget>, fixed: &gtk::Fixed, bounds: Bounds, scale: f64) {
+        fixed.move_(
+            widget,
             (bounds.x / scale).round() as i32,
             (bounds.y / scale).round() as i32,
         );
-        object.area.set_size_request(
-            (bounds.width / scale).round() as i32,
-            (bounds.height / scale).round() as i32,
+        widget.set_size_request(
+            (bounds.width / scale).round().max(1.0) as i32,
+            (bounds.height / scale).round().max(1.0) as i32,
         );
+    }
+
+    pub fn update(surface: Surface, bounds: Bounds, window: &WebviewWindow) {
+        let object = view(surface);
+        let scale = window.scale_factor().unwrap_or(1.0);
+        place(&object.area, &object.fixed, bounds, scale);
         object.area.set_visible(bounds.visible);
     }
+
+    /// Moves the OSD webview into the main window above the video. Wayland does not let
+    /// applications position their own top-level windows, so the overlay cannot be a
+    /// separately placed window on Linux.
+    pub fn adopt_overlay(surface: Surface, overlay: &WebviewWindow) -> Result<(), String> {
+        let object = view(surface);
+        let vbox = overlay.default_vbox().map_err(|e| e.to_string())?;
+        let content = vbox
+            .children()
+            .last()
+            .cloned()
+            .ok_or("The overlay window has no webview")?;
+        vbox.remove(&content);
+        object.fixed.put(&content, 0, 0);
+        content.set_size_request(1, 1);
+        content.hide();
+        *object.osd.borrow_mut() = Some(content);
+        Ok(())
+    }
+
+    pub fn place_overlay(surface: Surface, bounds: Bounds, visible: bool, window: &WebviewWindow) {
+        let object = view(surface);
+        let Some(osd) = object.osd.borrow().clone() else {
+            return;
+        };
+        if visible {
+            place(
+                &osd,
+                &object.fixed,
+                bounds,
+                window.scale_factor().unwrap_or(1.0),
+            );
+            if let Some(gdk_window) = osd.window() {
+                gdk_window.raise();
+            }
+        }
+        osd.set_visible(visible);
+    }
+
     pub fn destroy(surface: Surface) {
         unsafe {
             let object = Box::from_raw(surface.object as *mut View);
+            if let Some(osd) = object.osd.borrow_mut().take() {
+                object.fixed.remove(&osd);
+            }
             object.fixed.remove(&object.area);
+            drop(Arc::from_raw(surface.drawable as *const Store));
         }
     }
 }
 
+#[cfg(target_os = "linux")]
+pub use platform::{adopt_overlay, drawable, place_overlay};
 pub use platform::{create, destroy, update};
+
+/// The libVLC output target for this surface.
+#[cfg(not(target_os = "linux"))]
+pub fn drawable(surface: Surface) -> usize {
+    surface.drawable
+}
 
 #[cfg(test)]
 mod tests {

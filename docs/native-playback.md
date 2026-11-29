@@ -8,7 +8,7 @@ The video surface always fills the player viewport. A separate, transparent Taur
 
 The overlay has no HTTP permissions. Delayed actions from a previous channel session are ignored. It receives pointer and keyboard input directly; native cursor polling also restores the controls when a transparent area passes input through to the video. Keyboard activity in the main window is forwarded to the OSD. `F` toggles full screen, `Escape` exits it, and Space toggles playback when a button or editable control is not focused.
 
-Linux requires X11/XWayland as described below, plus a compositing window manager for transparency. macOS transparent webviews require Tauri's `macos-private-api` feature; a Mac App Store distribution would need a different native overlay implementation. macOS and Linux overlay behavior must be checked on those platforms before distributing their builds.
+On Linux the OSD webview is embedded in the main window's GTK overlay above the video instead of being a separate window, so it needs no window positioning and works on Wayland and X11. macOS transparent webviews require Tauri's `macos-private-api` feature; a Mac App Store distribution would need a different native overlay implementation. macOS and Linux overlay behavior must be checked on those platforms before distributing their builds.
 
 ## Windows x64
 
@@ -36,10 +36,10 @@ Install Tauri's system requirements plus the distribution packages for libVLC 3 
 ```sh
 sudo apt install libdbus-1-dev libvlc5 vlc-plugin-base vlc-plugin-video-output vlc-plugin-access-extra
 npm run native:prepare
-GDK_BACKEND=x11 npm run tauri dev
+npm run desktop:dev
 ```
 
-The `.deb` declares these native dependencies. Native embedding uses a GTK/X11 drawable. On a Wayland session, XWayland must be available and `GDK_BACKEND=x11` must be selected for PMTV. A pure Wayland surface is not implemented. The generated AppImage is not currently self-contained with respect to libVLC; distribution packaging needs platform validation.
+The `.deb` declares these native dependencies. libVLC 3 can only embed its own output into an X11 window, so on Linux PMTV uses libVLC video callbacks (the `vmem` output in `vlc-plugin-base`) instead: libVLC decodes into memory and the GTK UI thread paints the newest picture with Cairo. This works natively on Wayland and X11; no `GDK_BACKEND` or XWayland is needed. Each picture is copied through system memory and scaled on the CPU, so it uses more CPU than direct GPU output, and hardware decoding falls back to copy-back. The generated AppImage is not currently self-contained with respect to libVLC; distribution packaging needs platform validation.
 
 ## macOS
 

@@ -24,7 +24,7 @@ The recovery monitor measures displayed video frames and played audio buffers us
 
 HLS timestamp resets, resolution changes and audio-only advertisements do not count as total output failures. Once video has started, the native surface remains visible during temporary buffering. The interface does not replace a playing advertisement with a loading overlay. Audio-only content can remain audible during video discontinuities; PMTV does not bypass advertisements.
 
-Native surfaces are created, resized and destroyed on the UI thread: a child HWND on Windows, an NSView on macOS, and a GTK DrawingArea/X11 drawable on Linux. `player_surface` receives validated physical pixel bounds derived from the viewport. Resize/scroll/modal observers keep the native surface aligned and hide it while settings are open. An owned transparent webview draws controls above native video without reserving layout space. Full screen uses the native Tauri window and a full-window player layout; Escape restores the window. Its OSD fades out after 3.2 seconds of inactivity and returns on pointer or keyboard activity. Native cursor polling also detects movement above the native surface when DOM pointer events are unavailable.
+Native surfaces are created, resized and destroyed on the UI thread: a child HWND on Windows, an NSView on macOS, and a GTK DrawingArea on Linux. On Linux libVLC 3 cannot embed into Wayland, so it decodes `RV32` pictures through `libvlc_video_set_callbacks` into a double-buffered frame store; the UI thread paints the newest picture with Cairo, letterboxed by the track's sample aspect ratio. Frames stay in native memory. `player_surface` receives validated physical pixel bounds derived from the viewport. Resize/scroll/modal observers keep the native surface aligned and hide it while settings are open. An owned transparent webview draws controls above native video without reserving layout space. On Linux that webview is moved into the main window's GTK overlay above the video, because Wayland does not let applications position their own windows. Full screen uses the native Tauri window and a full-window player layout; Escape restores the window. Its OSD fades out after 3.2 seconds of inactivity and returns on pointer or keyboard activity. Native cursor polling also detects movement above the native surface when DOM pointer events are unavailable.
 
 libVLC warning/error messages are formatted by a small C `va_list` bridge, bounded in memory, stripped of URL credentials/query tokens, and classified by category. `player_diagnose` performs a bounded HTTP probe of the source, variant and segment when playback fails. A positive HTTP result does not prove decodability; it leaves the original decoder diagnostic intact.
 
@@ -64,7 +64,7 @@ The preview deliberately uses regular browser fetch, an equivalent TypeScript pa
 
 ## Scope
 
-EPG/program schedules, recording, casting, DRM, arbitrary VLC options, non-HTTP stream URLs, pure Wayland embedding, local playlist file imports, installation signing, and automatic updates are not implemented. See [native-playback.md](native-playback.md) for packaging and platform limitations.
+EPG/program schedules, recording, casting, DRM, arbitrary VLC options, non-HTTP stream URLs, local playlist file imports, installation signing, and automatic updates are not implemented. See [native-playback.md](native-playback.md) for packaging and platform limitations.
 
 ## Native API references
 

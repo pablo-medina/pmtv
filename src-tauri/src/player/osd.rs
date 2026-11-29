@@ -93,6 +93,9 @@ pub struct Service {
     window: WebviewWindow,
     packet: Mutex<Packet>,
     layout: Mutex<Layout>,
+    // Linux: the OSD webview lives inside the main window above the video surface.
+    #[cfg(target_os = "linux")]
+    embedded: Option<super::surface::Surface>,
 }
 
 impl Service {
@@ -114,10 +117,17 @@ impl Service {
         .visible(false)
         .inner_size(1.0, 1.0)
         .build()?;
+        #[cfg(target_os = "linux")]
+        let embedded = main
+            .try_state::<super::Service>()
+            .and_then(|player| player.surface)
+            .filter(|surface| super::surface::adopt_overlay(*surface, &window).is_ok());
         Ok(Self {
             window,
             packet: Mutex::new(Packet::default()),
             layout: Mutex::new(Layout::default()),
+            #[cfg(target_os = "linux")]
+            embedded,
         })
     }
 
@@ -134,6 +144,21 @@ impl Service {
             && bounds.height >= 1.0
             && main.is_visible().unwrap_or(false)
             && !main.is_minimized().unwrap_or(true);
+        #[cfg(target_os = "linux")]
+        if let Some(surface) = self.embedded {
+            let rect = (
+                bounds.x.round() as i32,
+                bounds.y.round() as i32,
+                bounds.width.round() as u32,
+                bounds.height.round() as u32,
+            );
+            if layout.visible != show || (show && layout.rect != Some(rect)) {
+                super::surface::place_overlay(surface, bounds, show, main);
+                layout.rect = show.then_some(rect);
+                layout.visible = show;
+            }
+            return Ok(());
+        }
         if show {
             let origin = main.inner_position().map_err(|e| e.to_string())?;
             let rect = (

@@ -1,4 +1,6 @@
 mod diagnostics;
+#[cfg(target_os = "linux")]
+mod frames;
 pub mod osd;
 mod probe;
 mod recovery;
@@ -114,8 +116,9 @@ impl Service {
         std::thread::Builder::new()
             .name("pmtv-libvlc".into())
             .spawn(move || {
-                let engine =
-                    surface.and_then(|surface| vlc::Engine::load(&directories, surface.drawable));
+                let engine = surface.and_then(|surface| {
+                    vlc::Engine::load(&directories, surface::drawable(surface))
+                });
                 worker(rx, shared, engine);
             })
             .expect("Failed to start native playback worker");
