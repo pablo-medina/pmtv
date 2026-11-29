@@ -172,8 +172,7 @@ mod platform {
         fn gdk_x11_window_get_xid(window: *mut std::ffi::c_void) -> std::ffi::c_ulong;
     }
     pub fn create(window: &WebviewWindow) -> Result<Surface, Diagnostic> {
-        let owner: &tauri::Window = window.as_ref();
-        let vbox = owner
+        let vbox = window
             .default_vbox()
             .map_err(|e| Diagnostic::new("surface", e.to_string()))?;
         let display = gtk::gdk::Display::default()
