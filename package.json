@@ -7,9 +7,11 @@
   "license": "MIT",
   "type": "module",
   "scripts": {
+    "doctor": "node scripts/preflight.mjs",
+    "setup": "node scripts/preflight.mjs --install && node scripts/prepare-native.mjs",
     "native:prepare": "node scripts/prepare-native.mjs",
-    "desktop:dev": "npm run native:prepare && tauri dev",
-    "desktop:build": "npm run native:prepare && tauri build && npm run native:stage",
+    "desktop:dev": "node scripts/tauri.mjs dev",
+    "desktop:build": "node scripts/tauri.mjs build && npm run native:stage",
     "native:stage": "node scripts/stage-native.mjs",
     "package:portable": "node scripts/package-portable.mjs",
     "dev": "vite --host 127.0.0.1",
@@ -18,7 +20,7 @@
     "test": "vitest run",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
-    "tauri": "tauri"
+    "tauri": "node scripts/tauri.mjs"
   },
   "dependencies": {
     "@fontsource-variable/dm-sans": "^5.2.8",

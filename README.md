@@ -31,21 +31,29 @@ The application does not bundle a channel database or redistribute television co
 
 ## Development
 
-Install Node.js 22.12+ (or a compatible newer LTS), Rust stable 1.90+, and the [Tauri system prerequisites](https://v2.tauri.app/start/prerequisites/) for your platform.
+The only manual prerequisite is **Node.js 22.12+** (or a compatible newer LTS). Then:
 
 ```sh
 npm install
-npm run desktop:dev
+npm run tauri dev
 ```
 
 On Windows, use `npm.cmd` if PowerShell blocks `npm.ps1`:
 
 ```powershell
 npm.cmd install
-npm.cmd run desktop:dev
+npm.cmd run tauri dev
 ```
 
-The development script prepares the native runtime before starting Tauri. Windows x64 downloads the official VLC 3.0.24 portable archive and verifies its pinned SHA-256. A separate VLC installation is not required. macOS development requires a VLC 3 installation as the runtime source; Linux uses distribution libVLC packages. See [native playback](docs/native-playback.md).
+Before Cargo runs, `npm run tauri dev`, `npm run tauri build` and `npm run desktop:dev` check the native toolchain and install whatever is missing:
+
+- **Windows:** the Microsoft C++ Build Tools with a Windows SDK (an administrator prompt appears; the download is several GB), the WebView2 runtime when absent, and Rust through rustup.
+- **Linux:** a C toolchain, pkg-config, the WebKitGTK 4.1, GTK 3, libsoup 3 and D-Bus development packages, and libVLC 3 with its plugins, through `apt`, `dnf`, `pacman` or `zypper` (`sudo` asks for your password). Then Rust through rustup.
+- **macOS:** VLC 3 through Homebrew when available, and Rust through rustup. The Xcode Command Line Tools must be installed with `xcode-select --install`.
+
+A fresh rustup installation is used immediately, without reopening the terminal. `npm run doctor` only reports, `npm run setup` installs everything without starting the app, `PMTV_NO_AUTO_INSTALL=1` turns installation off (it is also off when `CI` is set), and `PMTV_SKIP_PREFLIGHT=1` skips the checks. Plain `cargo build`/`cargo test` in `src-tauri` also work on a prepared machine without the npm scripts, but playback then needs `npm run native:prepare` on Windows and macOS.
+
+Windows x64 downloads the official VLC 3.0.24 portable archive once, verifies its pinned SHA-256 and extracts it with the Windows `tar.exe` (Git's GNU tar cannot read zip files). A separate VLC installation is not required. macOS development requires a VLC 3 installation as the runtime source; Linux uses distribution libVLC packages. See [native playback](docs/native-playback.md).
 
 The dev server uses `http://127.0.0.1:1420`. The Tauri configuration and Vite port must stay synchronized. Stop PMTV before rebuilding on Windows: loaded native DLLs are locked by the operating system.
 

@@ -1,13 +1,50 @@
-import { cp, mkdir, readdir, readFile, writeFile, stat } from 'node:fs/promises';
+import { cp, mkdir, readdir, readFile, rename, rm, writeFile, stat } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { preflight } from './preflight.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const output = path.join(root, 'src-tauri', 'vlc-runtime');
 const explicit = process.argv.indexOf('--from');
 let source = explicit >= 0 ? process.argv[explicit + 1] : process.env.PMTV_LIBVLC_DIR;
+// Written last, so an interrupted copy is never mistaken for a prepared runtime.
+let sourceRecord;
+
+async function exists(file) {
+  try {
+    await stat(file);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+// Extracts a zip with the archivers that ship with Windows. A bare `tar.exe` lookup can
+// resolve to Git's GNU tar, which cannot read zip archives or `C:\` paths.
+function extractZip(archive, destination) {
+  const systemRoot = process.env.SystemRoot ?? process.env.windir ?? 'C:\\Windows';
+  const attempts = [
+    [path.join(systemRoot, 'System32', 'tar.exe'), ['-xf', archive, '-C', destination]],
+    [
+      'powershell.exe',
+      [
+        '-NoProfile',
+        '-NonInteractive',
+        '-Command',
+        `Expand-Archive -LiteralPath '${archive.replaceAll("'", "''")}' -DestinationPath '${destination.replaceAll("'", "''")}' -Force`,
+      ],
+    ],
+  ];
+  for (const [command, args] of attempts) {
+    const result = spawnSync(command, args, { stdio: 'inherit', windowsHide: true });
+    if (!result.error && result.status === 0) return;
+  }
+  throw new Error(`Cannot extract the verified VLC archive ${archive}`);
+}
+
+if (process.env.PMTV_PREFLIGHT_DONE !== '1') await preflight({ install: true });
 await mkdir(output, { recursive: true });
 if (!source && process.platform === 'win32') {
   if (process.arch !== 'x64')
@@ -17,11 +54,26 @@ if (!source && process.platform === 'win32') {
   const version = '3.0.24';
   const filename = `vlc-${version}-win64.zip`;
   const base = `https://download.videolan.org/pub/videolan/vlc/${version}/win64/`;
+  // Pinned from the matching official VideoLAN .sha256 file.
+  const expected = 'fcf30850371ad10c9373cc4f0f4501e7dee49e3e9ae9f20c72fb2661a1ca6323';
+  const record = { version, url: `${base}${filename}`, sha256: expected };
+  try {
+    const prepared = JSON.parse(await readFile(path.join(output, 'SOURCE.json'), 'utf8'));
+    if (
+      prepared.sha256 === expected &&
+      (await exists(path.join(output, 'libvlc.dll'))) &&
+      (await exists(path.join(output, 'plugins'))) &&
+      (await exists(path.join(output, 'COPYING.LIB')))
+    ) {
+      console.log(`VLC ${version} runtime already prepared at ${output}`);
+      process.exit(0);
+    }
+  } catch {
+    /* Not prepared yet. */
+  }
   const cache = path.join(root, '.cache', 'vlc');
   await mkdir(cache, { recursive: true });
   const archive = path.join(cache, filename);
-  // Pinned from the matching official VideoLAN .sha256 file.
-  const expected = 'fcf30850371ad10c9373cc4f0f4501e7dee49e3e9ae9f20c72fb2661a1ca6323';
   let bytes;
   try {
     bytes = await readFile(archive);
@@ -38,22 +90,26 @@ if (!source && process.platform === 'win32') {
     await writeFile(archive, bytes);
   }
   const extracted = path.join(cache, `vlc-${version}`);
-  try {
-    await stat(path.join(extracted, 'libvlc.dll'));
-  } catch {
-    const extraction = spawnSync('tar.exe', ['-xf', archive, '-C', cache], {
-      stdio: 'inherit',
-      windowsHide: true,
-    });
-    if (extraction.status !== 0) throw new Error('Cannot extract the verified VLC archive');
+  if (!(await exists(path.join(extracted, 'libvlc.dll')))) {
+    // Extract into a scratch directory first so an interrupted run never looks complete.
+    const scratch = path.join(cache, `extract-${process.pid}`);
+    await rm(scratch, { recursive: true, force: true });
+    await mkdir(scratch, { recursive: true });
+    extractZip(archive, scratch);
+    await rm(extracted, { recursive: true, force: true });
+    await rename(path.join(scratch, `vlc-${version}`), extracted);
+    await rm(scratch, { recursive: true, force: true });
   }
   source = extracted;
-  await writeFile(
-    path.join(output, 'SOURCE.json'),
-    JSON.stringify({ version, url: `${base}${filename}`, sha256: expected }, null, 2),
-  );
+  sourceRecord = record;
 }
-if (!source && process.platform === 'darwin') source = '/Applications/VLC.app/Contents/MacOS';
+if (!source && process.platform === 'darwin') {
+  source = '/Applications/VLC.app/Contents/MacOS';
+  if (!(await exists(source)))
+    throw new Error(
+      'VLC 3 is not installed in /Applications. Install it (for example `brew install --cask vlc`) or pass --from <runtime directory>.',
+    );
+}
 if (!source && process.platform === 'linux') {
   // Linux packages resolve the system ABI through their declared native dependencies.
   await writeFile(
@@ -94,4 +150,6 @@ try {
   if (!lgpl.ok) throw new Error('Cannot fetch the libVLC license notice');
   await writeFile(path.join(output, 'COPYING.LIB'), await lgpl.text());
 }
+if (sourceRecord)
+  await writeFile(path.join(output, 'SOURCE.json'), JSON.stringify(sourceRecord, null, 2));
 console.log(`Native runtime prepared at ${output}`);

@@ -13,6 +13,7 @@ use std::{
 
 const POLL: Duration = Duration::from_secs(1);
 const RELEASE_AFTER: Duration = Duration::from_secs(10);
+#[cfg(any(target_os = "macos", target_os = "linux"))]
 const REASON: &str = "Playing live television";
 
 fn wants_awake(snapshot: &Snapshot) -> bool {
@@ -57,6 +58,8 @@ pub fn spawn(snapshot: Weak<Mutex<Snapshot>>) {
         .spawn(move || {
             let clock = Instant::now();
             let mut policy = Policy::default();
+            // The Windows inhibitor is a unit struct; the others carry state.
+            #[allow(clippy::default_constructed_unit_structs)]
             let mut inhibitor = platform::Inhibitor::default();
             while let Some(shared) = snapshot.upgrade() {
                 let wanted = shared.lock().map(|s| wants_awake(&s)).unwrap_or(false);

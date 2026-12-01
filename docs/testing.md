@@ -6,7 +6,7 @@ Run the commands in the README. Unit tests are offline and deterministic; public
 
 ## Desktop smoke test
 
-1. Prepare the native runtime with `npm run native:prepare`, then start `npm run tauri dev` on the target platform. See `native-playback.md` for prerequisites.
+1. Start `npm run tauri dev`, which prepares the native runtime first, on the target platform. See `native-playback.md` for prerequisites.
 2. Confirm the public directory loads and the UI language follows the OS (`es` selects Spanish; any unsupported language selects English).
 3. Switch between English, Spanish, and System in Settings. Restart the app and verify the selection persists.
 4. Search for a channel, combine country/category filters, and clear the filters.
