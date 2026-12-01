@@ -135,7 +135,7 @@ export function WebPlayer(props: PlayerProps) {
       <div
         ref={containerRef}
         className={`player ${channel ? 'has-channel' : 'is-idle'} ${!osd.visible ? 'osd-hidden' : ''}`}
-        onPointerMove={osd.reveal}
+        onPointerMove={osd.onPointerMove}
         onPointerDown={osd.onPointerDown}
         onKeyDownCapture={osd.onKeyDown}
         onFocusCapture={osd.onFocus}
@@ -210,11 +210,7 @@ export function WebPlayer(props: PlayerProps) {
                 )}
               </div>
             )}
-            <div
-              className="player-controls"
-              onPointerEnter={() => osd.hold(true)}
-              onPointerLeave={() => osd.hold(false)}
-            >
+            <div className="player-controls">
               <button
                 className="icon-button"
                 onClick={() => playPause()}

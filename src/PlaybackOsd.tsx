@@ -17,10 +17,9 @@ interface Props {
   onStep: (direction: number) => void;
   onVolume: (volume: number, muted: boolean) => void;
   onFullscreen: (fullscreen: boolean) => void;
-  onHold?: (held: boolean) => void;
 }
 
-export function PlaybackOsd({ view, onToggle, onStep, onVolume, onFullscreen, onHold }: Props) {
+export function PlaybackOsd({ view, onToggle, onStep, onVolume, onFullscreen }: Props) {
   const t = translator(view.language);
   return (
     <>
@@ -31,11 +30,7 @@ export function PlaybackOsd({ view, onToggle, onStep, onVolume, onFullscreen, on
         </span>
         <span className="player-channel-name">{view.channelName}</span>
       </div>
-      <div
-        className="player-controls"
-        onPointerEnter={() => onHold?.(true)}
-        onPointerLeave={() => onHold?.(false)}
-      >
+      <div className="player-controls">
         <button
           className="icon-button"
           onClick={onToggle}

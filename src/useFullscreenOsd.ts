@@ -3,19 +3,36 @@ import { invoke, isTauri } from '@tauri-apps/api/core';
 
 export const OSD_IDLE_MS = 3200;
 
+/** Decides whether full-screen controls should fade out. Hover alone never keeps them. */
+export function shouldHideOsd(state: {
+  idleFor: number;
+  pinned: boolean;
+  pressed: boolean;
+  keyboardFocus: boolean;
+}) {
+  return !state.pinned && !state.pressed && !state.keyboardFocus && state.idleFor >= OSD_IDLE_MS;
+}
+
 export function useFullscreenOsd(fullscreen: boolean, pinned: boolean) {
   const [visible, setVisible] = useState(true);
   const lastActivity = useRef(performance.now());
-  const held = useRef(false);
+  // A pointer pressed on the OSD (for example dragging the volume slider) keeps it visible.
+  const pressed = useRef(false);
   const keyboardFocus = useRef(false);
   const keyboardMode = useRef(false);
+  const lastPointer = useRef<[number, number] | undefined>(undefined);
   const reveal = useCallback(() => {
     lastActivity.current = performance.now();
     setVisible(true);
   }, []);
-  const hold = useCallback(
-    (value: boolean) => {
-      held.current = value;
+  // Hiding the controls changes what is under a resting pointer; browsers then send boundary
+  // and synthetic move events. Only real movement counts as activity.
+  const onPointerMove = useCallback(
+    (event: React.PointerEvent) => {
+      const position: [number, number] = [event.screenX, event.screenY];
+      const previous = lastPointer.current;
+      lastPointer.current = position;
+      if (previous && previous[0] === position[0] && previous[1] === position[1]) return;
       reveal();
     },
     [reveal],
@@ -31,27 +48,29 @@ export function useFullscreenOsd(fullscreen: boolean, pinned: boolean) {
     [reveal],
   );
   const onFocus = useCallback(() => {
-    if (keyboardMode.current) keyboardFocus.current = true;
+    if (!keyboardMode.current) return;
+    keyboardFocus.current = true;
     reveal();
   }, [reveal]);
-  const onBlur = useCallback(
-    (event: React.FocusEvent) => {
-      if (!event.currentTarget.contains(event.relatedTarget as Node | null)) {
-        keyboardFocus.current = false;
-        reveal();
-      }
+  const onBlur = useCallback((event: React.FocusEvent) => {
+    // A focused button loses focus when the controls hide; that must not bring them back.
+    if (!event.currentTarget.contains(event.relatedTarget as Node | null))
+      keyboardFocus.current = false;
+  }, []);
+  const onPointerDown = useCallback(
+    (event: React.PointerEvent) => {
+      pressed.current = event.button === 0;
+      keyboardFocus.current = false;
+      keyboardMode.current = false;
+      reveal();
     },
     [reveal],
   );
-  const onPointerDown = useCallback(() => {
-    keyboardFocus.current = false;
-    keyboardMode.current = false;
-    reveal();
-  }, [reveal]);
   useEffect(() => {
+    lastPointer.current = undefined;
     reveal();
     if (!fullscreen) {
-      held.current = false;
+      pressed.current = false;
       keyboardFocus.current = false;
       keyboardMode.current = false;
       return;
@@ -75,10 +94,12 @@ export function useFullscreenOsd(fullscreen: boolean, pinned: boolean) {
           });
       }
       if (
-        !pinned &&
-        !held.current &&
-        !keyboardFocus.current &&
-        performance.now() - lastActivity.current >= OSD_IDLE_MS
+        shouldHideOsd({
+          idleFor: performance.now() - lastActivity.current,
+          pinned,
+          pressed: pressed.current,
+          keyboardFocus: keyboardFocus.current,
+        })
       )
         setVisible(false);
     }, 100);
@@ -86,19 +107,32 @@ export function useFullscreenOsd(fullscreen: boolean, pinned: boolean) {
       if (event.key === 'Tab') keyboardMode.current = true;
       reveal();
     };
+    const release = () => {
+      pressed.current = false;
+      reveal();
+    };
     window.addEventListener('keydown', onWindowKeyDown);
-    window.addEventListener('pointerup', reveal);
+    window.addEventListener('pointerup', release);
+    window.addEventListener('pointercancel', release);
+    window.addEventListener('wheel', reveal, { passive: true });
+    // A native menu or focus change can swallow the matching pointerup.
+    window.addEventListener('blur', release);
+    window.addEventListener('contextmenu', release);
     return () => {
+      window.removeEventListener('blur', release);
+      window.removeEventListener('contextmenu', release);
       active = false;
       clearInterval(timer);
       window.removeEventListener('keydown', onWindowKeyDown);
-      window.removeEventListener('pointerup', reveal);
+      window.removeEventListener('pointerup', release);
+      window.removeEventListener('pointercancel', release);
+      window.removeEventListener('wheel', reveal);
     };
   }, [fullscreen, pinned, reveal]);
   return {
     visible: !fullscreen || visible || pinned,
     reveal,
-    hold,
+    onPointerMove,
     onKeyDown,
     onFocus,
     onBlur,

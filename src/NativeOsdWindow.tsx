@@ -49,8 +49,7 @@ export function NativeOsdWindow() {
     let active = true;
     let unlisten: (() => void) | undefined;
     const receive = (next: NativeOsdPacket) => {
-      if (active)
-        setPacket((current) => (next.revision >= current.revision ? next : current));
+      if (active) setPacket((current) => (next.revision >= current.revision ? next : current));
     };
     void listen<NativeOsdPacket>('player-osd-state', (event) => receive(event.payload))
       .then(async (cleanup) => {
@@ -94,10 +93,7 @@ export function NativeOsdWindow() {
         if (event.key.toLowerCase() === 'f') {
           event.preventDefault();
           actionRef.current({ kind: 'fullscreen', fullscreen: !view.fullscreen });
-        } else if (
-          event.code === 'Space' &&
-          !(event.target instanceof HTMLButtonElement)
-        ) {
+        } else if (event.code === 'Space' && !(event.target instanceof HTMLButtonElement)) {
           event.preventDefault();
           actionRef.current({ kind: 'toggle' });
         }
@@ -110,7 +106,7 @@ export function NativeOsdWindow() {
   return (
     <div
       className={`player-osd-layer ${view?.fullscreen ? 'fullscreen-osd' : ''} ${!osd.visible ? 'osd-hidden' : ''}`}
-      onPointerMove={osd.reveal}
+      onPointerMove={osd.onPointerMove}
       onPointerDown={osd.onPointerDown}
       onKeyDownCapture={osd.onKeyDown}
       onFocusCapture={osd.onFocus}
@@ -130,8 +126,7 @@ export function NativeOsdWindow() {
           { item: 'Separator' },
           {
             text: t(view.muted ? 'unmute' : 'mute'),
-            action: () =>
-              action({ kind: 'volume', volume: view.volume, muted: !view.muted }),
+            action: () => action({ kind: 'volume', volume: view.volume, muted: !view.muted }),
           },
           {
             text: t(view.fullscreen ? 'exitFullscreen' : 'fullscreen'),
@@ -147,7 +142,6 @@ export function NativeOsdWindow() {
           onStep={(direction) => action({ kind: direction < 0 ? 'previous' : 'next' })}
           onVolume={(volume, muted) => action({ kind: 'volume', volume, muted })}
           onFullscreen={(fullscreen) => action({ kind: 'fullscreen', fullscreen })}
-          onHold={osd.hold}
         />
       )}
       {controlError && (
