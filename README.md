@@ -86,7 +86,7 @@ For an executable without an installer, run `npm run native:prepare`, `npm run t
 
 After the Windows x64 release build, `npm run package:portable` creates `artifacts/PMTV-windows-x64.zip`, including the engine, plugins, and license notices.
 
-The CI workflow checks Windows, Ubuntu, and macOS and compiles the desktop executable without creating or publishing installers. Android is not built in CI; build it locally with `npm run package:android`.
+There is no CI: every platform is built and validated locally (see [Validation](#validation)). Build Android with `npm run package:android` and Linux in Docker with `npm run linux:docker -- check`.
 
 ## Validation
 

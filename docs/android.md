@@ -24,7 +24,7 @@ The universal APK is written to `src-tauri/gen/android/app/build/outputs/apk/uni
 
 ### Packaging
 
-Android is built manually; the CI workflow only checks desktop. To produce an APK to share or install:
+Android is built manually (the repository has no CI). To produce an APK to share or install:
 
 ```sh
 npm run package:android                 # build, then copy to artifacts/

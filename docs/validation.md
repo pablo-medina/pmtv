@@ -29,7 +29,7 @@ During development, Vite dependency re-optimization produced stale React module 
 ## Not established by these checks
 
 - Audible audio output, full-screen behavior, every control, and every public stream were not independently verified.
-- Linux and macOS runtime behavior and codec availability were not tested on this Windows host. The CI matrix is configured but has not been run on a remote repository.
+- Linux and macOS runtime behavior and codec availability were not tested on this Windows host.
 - Installers, code signing, and macOS notarization were not produced or tested.
 
 See [testing.md](testing.md) for the platform smoke-test checklist and [architecture.md](architecture.md) for playback limitations.

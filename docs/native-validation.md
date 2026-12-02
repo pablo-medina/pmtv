@@ -32,6 +32,6 @@ Runtime screenshots are saved as `artifacts/pmtv-telefe-native.png`, `artifacts/
 
 ## Platform limits
 
-Linux and macOS native surface implementations are present but were not compiled or run on their target systems in this local Windows session. The CI matrix is configured for them but has not been executed remotely. Linux renders through libVLC video callbacks and no longer requires X11/XWayland. AppImage media dependency bundling and macOS runtime signing/notarization require platform-specific validation.
+Linux and macOS native surface implementations are present but were not compiled or run on their target systems in this local Windows session. Linux renders through libVLC video callbacks and no longer requires X11/XWayland. AppImage media dependency bundling and macOS runtime signing/notarization require platform-specific validation.
 
 Audible output was not independently verified by the automation. Channel availability can change, and working Telefe/CNN entries do not establish that every variant or codec works. HTTP errors, geoblocking and offline sources remain outside codec compatibility.

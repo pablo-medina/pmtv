@@ -1,5 +1,5 @@
 // Builds the Android APK on this computer and copies it to `artifacts/`, ready to share or
-// install. There is no CI build for Android; run this manually:
+// install. The repository has no CI; run this manually:
 //
 //   npm run package:android                Build and package the universal release APK
 //   npm run package:android -- --install   Also install it on every connected device (adb)

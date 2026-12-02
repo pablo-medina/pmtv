@@ -41,6 +41,6 @@ On Windows, Docker Desktop shares the WSLg Wayland compositor and PulseAudio ser
 
 ## Platform coverage
 
-The source and CI target Windows, Linux, and macOS. A build passing on one operating system does not verify another system's codec support or media networking. Public streams may change between tests. Record the exact platform, webview, and observed result when reporting playback issues.
+The source targets Windows, Linux, and macOS. A build passing on one operating system does not verify another system's codec support or media networking. Public streams may change between tests. Record the exact platform, webview, and observed result when reporting playback issues.
 
-No production signing, notarization, or release publishing is configured. CI prepares the runtime and builds executables with `--no-bundle`. Linux video is painted by GTK from libVLC video callbacks on both Wayland and X11; a self-contained AppImage and macOS signed runtime distribution remain unvalidated.
+No production signing, notarization, or release publishing is configured. Linux video is painted by GTK from libVLC video callbacks on both Wayland and X11; a self-contained AppImage and macOS signed runtime distribution remain unvalidated.
