@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { invoke, isTauri } from '@tauri-apps/api/core';
+import { invoke } from '@tauri-apps/api/core';
+import { desktop } from './bridge';
 
 export const OSD_IDLE_MS = 3200;
 
@@ -80,7 +81,7 @@ export function useFullscreenOsd(fullscreen: boolean, pinned: boolean) {
     let polling = false;
     const timer = setInterval(() => {
       // Native video is above the webview and does not emit DOM pointer events.
-      if (isTauri() && !polling) {
+      if (desktop && !polling) {
         polling = true;
         void invoke<[number, number]>('player_cursor')
           .then((position) => {

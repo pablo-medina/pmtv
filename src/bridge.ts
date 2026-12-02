@@ -3,11 +3,42 @@ import { fetch as nativeFetch } from '@tauri-apps/plugin-http';
 import { defaultPreferences } from './types';
 import type { Bootstrap, Channel, Preferences } from './types';
 
-export const desktop = isTauri();
+/** Methods exposed by the Android activity (MainActivity.kt) to the webview. */
+type AndroidHost = {
+  isTelevision(): boolean;
+  setKeepScreenOn(on: boolean): void;
+  setImmersive(on: boolean): void;
+};
+const androidHost = (globalThis as { PmtvAndroid?: AndroidHost }).PmtvAndroid;
+
+/** The Tauri application (desktop or Android), as opposed to the browser preview. */
+export const nativeApp = isTauri();
+export const android = nativeApp && /\bAndroid\b/i.test(navigator.userAgent);
+/** Desktop app: libVLC playback, custom title bar, native menus and system media keys. */
+export const desktop = nativeApp && !android;
+export const television = android && callAndroid((host) => host.isTelevision(), false);
+
+function callAndroid<T>(action: (host: AndroidHost) => T, fallback: T): T {
+  try {
+    return androidHost ? action(androidHost) : fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+export function keepScreenOn(on: boolean) {
+  callAndroid((host) => host.setKeepScreenOn(on), undefined);
+}
+
+/** Hides the Android system bars (and prefers landscape on phones) for full-screen video. */
+export function setImmersive(on: boolean) {
+  callAndroid((host) => host.setImmersive(on), undefined);
+}
+
 const storageKey = 'pmtv.preview.preferences';
 
 export async function bootstrap(): Promise<Bootstrap> {
-  if (desktop) return invoke('bootstrap');
+  if (nativeApp) return invoke('bootstrap');
   let preferences = { ...defaultPreferences };
   try {
     const saved = JSON.parse(
@@ -26,13 +57,13 @@ export async function bootstrap(): Promise<Bootstrap> {
 }
 
 export async function savePreferences(preferences: Preferences): Promise<void> {
-  if (desktop) return invoke('save_preferences', { preferences });
+  if (nativeApp) return invoke('save_preferences', { preferences });
   localStorage.setItem(storageKey, JSON.stringify(preferences));
 }
 
 export async function loadPlaylist(url: string): Promise<Channel[]> {
-  if (desktop) return invoke('load_playlist', { url });
-  // Browser previews use an equivalent parser; the desktop uses the Rust parser.
+  if (nativeApp) return invoke('load_playlist', { url });
+  // Browser previews use an equivalent parser; the apps use the Rust parser.
   const response = await fetch(url, { signal: AbortSignal.timeout(60_000) });
   if (!response.ok) throw new Error(`HTTP ${response.status}`);
   const text = await response.text();
@@ -109,4 +140,4 @@ export async function loadPlaylist(url: string): Promise<Channel[]> {
   return channels.sort((a, b) => (a.name.toLowerCase() < b.name.toLowerCase() ? -1 : 1));
 }
 
-export const mediaFetch: typeof fetch = desktop ? nativeFetch : globalThis.fetch.bind(globalThis);
+export const mediaFetch: typeof fetch = nativeApp ? nativeFetch : globalThis.fetch.bind(globalThis);

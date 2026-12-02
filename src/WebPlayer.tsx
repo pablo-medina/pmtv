@@ -21,7 +21,8 @@ import { ChannelLogo } from './ChannelLogo';
 import { MediaLoader } from './media-loader';
 import { categoryName, countryName, translator } from './i18n';
 import type { PlayerProps } from './player-types';
-import { playerCommandEvent } from './media-controls';
+import { backEvent, playerCommandEvent, playerFullscreenEvent } from './media-controls';
+import { android, keepScreenOn, setImmersive } from './bridge';
 import type { PlayerCommand } from './media-controls';
 
 type Status =
@@ -35,13 +36,17 @@ export function WebPlayer(props: PlayerProps) {
   const [status, setStatus] = useState<Status>('connecting');
   const [retry, setRetry] = useState(0);
   const [fullscreenError, setFullscreenError] = useState(false);
-  const [isFullscreen, setIsFullscreen] = useState(false);
+  const [documentFullscreen, setDocumentFullscreen] = useState(false);
+  // Android webviews cannot enter element full screen; the player covers the app instead and
+  // the activity hides the system bars.
+  const [pseudoFullscreen, setPseudoFullscreen] = useState(false);
+  const isFullscreen = documentFullscreen || pseudoFullscreen;
   const osd = useFullscreenOsd(isFullscreen, status !== 'playing');
   const onStarted = useRef(props.onStarted);
   onStarted.current = props.onStarted;
 
   useEffect(() => {
-    const update = () => setIsFullscreen(document.fullscreenElement === containerRef.current);
+    const update = () => setDocumentFullscreen(document.fullscreenElement === containerRef.current);
     document.addEventListener('fullscreenchange', update);
     return () => document.removeEventListener('fullscreenchange', update);
   }, []);
@@ -117,7 +122,47 @@ export function WebPlayer(props: PlayerProps) {
     return () => window.removeEventListener(playerCommandEvent, handler);
   }, []);
 
+  useEffect(() => {
+    if (!android) return;
+    setImmersive(pseudoFullscreen);
+  }, [pseudoFullscreen]);
+  useEffect(() => {
+    if (!channel) setPseudoFullscreen(false);
+  }, [channel]);
+  useEffect(() => {
+    if (android) keepScreenOn(status === 'playing' && !!channel);
+  }, [status, channel]);
+  useEffect(
+    () => () => {
+      if (!android) return;
+      keepScreenOn(false);
+      setImmersive(false);
+    },
+    [],
+  );
+  const fullscreenRef = useRef(pseudoFullscreen);
+  fullscreenRef.current = pseudoFullscreen;
+  useEffect(() => {
+    if (!android) return;
+    const onBack = (event: Event) => {
+      if (!fullscreenRef.current) return;
+      event.preventDefault();
+      setPseudoFullscreen(false);
+    };
+    const onFullscreen = () => setPseudoFullscreen(true);
+    window.addEventListener(backEvent, onBack);
+    window.addEventListener(playerFullscreenEvent, onFullscreen);
+    return () => {
+      window.removeEventListener(backEvent, onBack);
+      window.removeEventListener(playerFullscreenEvent, onFullscreen);
+    };
+  }, []);
+
   const fullscreen = async () => {
+    if (android) {
+      setPseudoFullscreen((current) => !current);
+      return;
+    }
     try {
       if (document.fullscreenElement) await document.exitFullscreen();
       else await containerRef.current?.requestFullscreen();
@@ -134,7 +179,7 @@ export function WebPlayer(props: PlayerProps) {
     <section className="watch-section">
       <div
         ref={containerRef}
-        className={`player ${channel ? 'has-channel' : 'is-idle'} ${!osd.visible ? 'osd-hidden' : ''}`}
+        className={`player ${channel ? 'has-channel' : 'is-idle'} ${!osd.visible ? 'osd-hidden' : ''} ${pseudoFullscreen ? 'pseudo-fullscreen' : ''}`}
         onPointerMove={osd.onPointerMove}
         onPointerDown={osd.onPointerDown}
         onKeyDownCapture={osd.onKeyDown}

@@ -1,11 +1,4 @@
-import {
-  useCallback,
-  useDeferredValue,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-} from 'react';
+import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowDown,
   Check,
@@ -29,9 +22,17 @@ import { ChannelLogo } from './ChannelLogo';
 import { BroadcastClock } from './BroadcastClock';
 import { Player } from './Player';
 import { TitleBar } from './TitleBar';
+import { exit, onBackButtonPress } from '@tauri-apps/api/app';
+import type { PluginListener } from '@tauri-apps/api/core';
 import { popupMenu, textMenu } from './native-menus';
-import { desktop } from './bridge';
-import { listenMediaKeys, mapMediaKey, sendPlayerCommand } from './media-controls';
+import { android, desktop } from './bridge';
+import {
+  backEvent,
+  listenMediaKeys,
+  mapMediaKey,
+  playerFullscreenEvent,
+  sendPlayerCommand,
+} from './media-controls';
 import { DEFAULT_PLAYLIST, defaultPreferences } from './types';
 import type {
   Channel,
@@ -153,10 +154,7 @@ export default function App() {
   const countries = useMemo(() => {
     const counts = new Map<string, number>();
     for (const channel of channels)
-      counts.set(
-        channel.country ?? 'other',
-        (counts.get(channel.country ?? 'other') ?? 0) + 1,
-      );
+      counts.set(channel.country ?? 'other', (counts.get(channel.country ?? 'other') ?? 0) + 1);
     return [...counts.entries()].sort(([a], [b]) =>
       countryName(a === 'other' ? null : a, language).localeCompare(
         countryName(b === 'other' ? null : b, language),
@@ -181,20 +179,9 @@ export default function App() {
         favorites: preferences.favorites,
         recent: preferences.recent,
       }),
-    [
-      channels,
-      deferredSearch,
-      country,
-      category,
-      view,
-      preferences.favorites,
-      preferences.recent,
-    ],
+    [channels, deferredSearch, country, category, view, preferences.favorites, preferences.recent],
   );
-  const favoriteIds = useMemo(
-    () => new Set(preferences.favorites),
-    [preferences.favorites],
-  );
+  const favoriteIds = useMemo(() => new Set(preferences.favorites), [preferences.favorites]);
   const formatNumber = (number: number) => number.toLocaleString(language);
   const toggleFavorite = (id: string) =>
     setPreferences((current) => ({
@@ -218,9 +205,7 @@ export default function App() {
   const stepChannel = (direction: number) => {
     if (!filtered.length) return;
     const index = filtered.findIndex((channel) => channel.id === selected?.id);
-    setSelected(
-      filtered[(Math.max(0, index) + direction + filtered.length) % filtered.length],
-    );
+    setSelected(filtered[(Math.max(0, index) + direction + filtered.length) % filtered.length]);
   };
   const mediaHandler = useRef<(key: string) => void>(() => {});
   mediaHandler.current = (key) => {
@@ -250,6 +235,26 @@ export default function App() {
     return () => {
       disposed = true;
       unlisten?.();
+    };
+  }, []);
+  useEffect(() => {
+    if (!android) return;
+    let disposed = false;
+    let listener: PluginListener | undefined;
+    void onBackButtonPress(() => {
+      if (settingsRef.current?.open) {
+        settingsRef.current.close();
+        return;
+      }
+      // Full-screen video handles the press itself; otherwise Back leaves the app.
+      if (window.dispatchEvent(new CustomEvent(backEvent, { cancelable: true }))) void exit(0);
+    }).then((registered) => {
+      if (disposed) void registered.unregister();
+      else listener = registered;
+    });
+    return () => {
+      disposed = true;
+      void listener?.unregister();
     };
   }, []);
   const resetFilters = () => {
@@ -307,8 +312,7 @@ export default function App() {
         const text = textMenu(target, t);
         const channel = channels.find(
           (item) =>
-            item.id ===
-            target.closest('[data-channel-id]')?.getAttribute('data-channel-id'),
+            item.id === target.closest('[data-channel-id]')?.getAttribute('data-channel-id'),
         );
         const items =
           text ??
@@ -318,9 +322,7 @@ export default function App() {
               ? [
                   { text: t('play'), action: () => setSelected(channel) },
                   {
-                    text: t(
-                      favoriteIds.has(channel.id) ? 'removeFavorite' : 'addFavorite',
-                    ),
+                    text: t(favoriteIds.has(channel.id) ? 'removeFavorite' : 'addFavorite'),
                     action: () => toggleFavorite(channel.id),
                   },
                 ]
@@ -335,9 +337,7 @@ export default function App() {
                     { text: t('mediaStop'), action: () => setSelected(null) },
                     { item: 'Separator' as const },
                     {
-                      text: t(
-                        favoriteIds.has(selected.id) ? 'removeFavorite' : 'addFavorite',
-                      ),
+                      text: t(favoriteIds.has(selected.id) ? 'removeFavorite' : 'addFavorite'),
                       action: () => toggleFavorite(selected.id),
                     },
                   ]
@@ -533,9 +533,7 @@ export default function App() {
                   <button
                     className="button secondary"
                     onClick={() =>
-                      hydrated
-                        ? void fetchChannels(preferences.playlistUrl)
-                        : location.reload()
+                      hydrated ? void fetchChannels(preferences.playlistUrl) : location.reload()
                     }
                   >
                     <RefreshCw size={14} />
@@ -575,7 +573,13 @@ export default function App() {
                     >
                       <button
                         className="channel-select"
-                        onClick={() => setSelected(channel)}
+                        onClick={() => {
+                          // On Android (and TV remotes), choosing the playing channel again
+                          // opens it in full screen.
+                          if (android && selected?.id === channel.id)
+                            window.dispatchEvent(new Event(playerFullscreenEvent));
+                          else setSelected(channel);
+                        }}
                         aria-label={`${t('play')} ${channel.name}`}
                         aria-pressed={selected?.id === channel.id}
                       >
@@ -599,6 +603,7 @@ export default function App() {
                       </button>
                       <button
                         className={`favorite-button ${favoriteIds.has(channel.id) ? 'is-favorite' : ''}`}
+                        data-nav-secondary
                         onClick={() => toggleFavorite(channel.id)}
                         aria-label={`${favoriteIds.has(channel.id) ? t('removeFavorite') : t('addFavorite')}: ${channel.name}`}
                       >
@@ -653,16 +658,13 @@ export default function App() {
       </main>
       <footer className="app-statusbar">
         <span className="catalog-status">
-          <span
-            className={`status-dot ${error ? 'has-error' : loading ? 'is-loading' : ''}`}
-          />
+          <span className={`status-dot ${error ? 'has-error' : loading ? 'is-loading' : ''}`} />
           {t(loading ? 'refreshing' : error ? 'directoryUnavailable' : 'directoryReady')}
         </span>
         <span className="status-count">
           {formatNumber(channels.length)} {t('channels')}
           <i />
-          {formatNumber(countries.filter(([code]) => code !== 'other').length)}{' '}
-          {t('countries')}
+          {formatNumber(countries.filter(([code]) => code !== 'other').length)} {t('countries')}
         </span>
         <button
           className="status-refresh"
@@ -747,8 +749,7 @@ export default function App() {
                       ...current,
                       mediaKeys: {
                         ...current.mediaKeys,
-                        [key as keyof MediaKeyMappings]: event.target
-                          .value as MediaAction,
+                        [key as keyof MediaKeyMappings]: event.target.value as MediaAction,
                       },
                     }))
                   }
@@ -833,11 +834,7 @@ export default function App() {
                 {t('restoreSource')}
               </button>
               <button className="button primary" type="submit" disabled={loading}>
-                {loading ? (
-                  <LoaderCircle size={15} className="spin" />
-                ) : (
-                  <Check size={15} />
-                )}
+                {loading ? <LoaderCircle size={15} className="spin" /> : <Check size={15} />}
                 {t('applySource')}
               </button>
             </div>

@@ -2,7 +2,7 @@
 
 **A world worth watching.**
 
-PMTV is an open-source desktop player for publicly available television streams around the world. Built with **Rust, Tauri 2, React, and TypeScript** for Windows, Linux, and macOS.
+PMTV is an open-source player for publicly available television streams around the world. Built with **Rust, Tauri 2, React, and TypeScript** for Windows, Linux, macOS, and Android (phones and Android TV).
 
 Created by **Pablo Medina**. Licensed under **MIT**.
 
@@ -14,7 +14,8 @@ Created by **Pablo Medina**. Licensed under **MIT**.
 - The [iptv-org public playlist](https://github.com/iptv-org/iptv) as the default directory, loaded from `https://iptv-org.github.io/iptv/index.m3u`.
 - Custom HTTP/HTTPS extended M3U channel playlists.
 - Accent-insensitive search, country and category filters, favorites, and recently watched channels.
-- Native desktop decoding and rendering through **libVLC 3**, controlled by Rust. The browser preview retains hls.js and HTML video.
+- Native desktop decoding and rendering through **libVLC 3**, controlled by Rust. Android and the browser preview play HLS through hls.js and HTML video.
+- An Android app for phones and Android TV, with TV remote (D-pad) navigation, channel keys, and immersive full screen. See [docs/android.md](docs/android.md).
 - Distinct diagnostics for connection failures, HTTP errors, TLS, timeouts, missing decoders and unrecognized formats, with technical details available on demand.
 - Support for playlist-provided HTTP User-Agent and Referer metadata.
 - Play/pause, volume, mute, previous/next channel, full screen, retry, and explicit loading/error states.
@@ -56,6 +57,14 @@ A fresh rustup installation is used immediately, without reopening the terminal.
 Windows x64 downloads the official VLC 3.0.24 portable archive once, verifies its pinned SHA-256 and extracts it with the Windows `tar.exe` (Git's GNU tar cannot read zip files). A separate VLC installation is not required. macOS development requires a VLC 3 installation as the runtime source; Linux uses distribution libVLC packages. See [native playback](docs/native-playback.md).
 
 The dev server uses `http://127.0.0.1:1420`. The Tauri configuration and Vite port must stay synchronized. Stop PMTV before rebuilding on Windows: loaded native DLLs are locked by the operating system.
+
+### Android and Android TV
+
+```sh
+npm run android:build
+```
+
+The first Android build installs JDK 17, the Android SDK and NDK, and the Rust Android targets; Google's SDK license is shown in the terminal for you to accept. On Windows it also asks, through an administrator prompt, to enable Developer Mode, which the Tauri CLI needs for symbolic links. `npm run android:emulator` starts an Android TV emulator (`-- phone` for a phone). Android plays HLS streams through the system WebView instead of libVLC, so fewer formats work than on desktop. See [docs/android.md](docs/android.md) for signing, installation on a TV and platform differences.
 
 For a browser-only UI preview:
 

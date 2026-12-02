@@ -1,14 +1,17 @@
 mod config;
+#[cfg(desktop)]
 mod media_controls;
+#[cfg(desktop)]
 mod player;
 mod playlist;
+#[cfg(desktop)]
 mod window_ui;
 
 use config::Preferences;
 use playlist::{http_url, parse_playlist, Channel};
 use serde::Serialize;
 use std::{path::PathBuf, sync::Mutex, time::Duration};
-use tauri::{Manager, State};
+use tauri::{AppHandle, Manager, State};
 use tauri_plugin_http::reqwest;
 
 const MAX_PLAYLIST_BYTES: usize = 16 * 1024 * 1024;
@@ -29,15 +32,21 @@ struct Bootstrap {
 }
 
 #[tauri::command]
-fn bootstrap(
-    state: State<'_, AppState>,
-    media: State<'_, media_controls::Service>,
-) -> Result<Bootstrap, String> {
+fn bootstrap(app: AppHandle, state: State<'_, AppState>) -> Result<Bootstrap, String> {
+    #[cfg(desktop)]
+    let media_controls_error = app
+        .try_state::<media_controls::Service>()
+        .and_then(|media| media.error.clone());
+    #[cfg(mobile)]
+    let media_controls_error = {
+        let _ = app;
+        None
+    };
     Ok(Bootstrap {
         system_locale: sys_locale::get_locale().unwrap_or_else(|| "en".into()),
         preferences: state.preferences.lock().map_err(|e| e.to_string())?.clone(),
         config_path: state.path.to_string_lossy().into_owned(),
-        media_controls_error: media.error.clone(),
+        media_controls_error,
     })
 }
 
@@ -81,8 +90,9 @@ async fn load_playlist(url: String, state: State<'_, AppState>) -> Result<Vec<Ch
     parse_playlist(&text, &base)
 }
 
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    tauri::Builder::default()
+    let builder = tauri::Builder::default()
         .plugin(tauri_plugin_http::init())
         .setup(|app| {
             let directory = app.path().app_data_dir()?;
@@ -99,75 +109,100 @@ pub fn run() {
                 preferences: Mutex::new(preferences),
                 path,
             });
-            let window = app
-                .get_webview_window("main")
-                .ok_or("The main window is missing")?;
-            app.manage(player::Service::new(&window, app.path().resource_dir()?));
-            app.manage(media_controls::Service::new(&window));
-            app.manage(player::osd::Service::new(&window)?);
+            #[cfg(desktop)]
+            desktop::setup(app)?;
             Ok(())
-        })
-        .on_window_event(|window, event| {
-            if window.label() == player::osd::LABEL {
-                if let tauri::WindowEvent::CloseRequested { api, .. } = event {
-                    api.prevent_close();
-                    if let Some(main) = window.get_webview_window("main") {
-                        let _ = main.close();
-                    }
-                }
-            }
-            if window.label() == "main" {
-                if matches!(
-                    event,
-                    tauri::WindowEvent::Moved(_)
-                        | tauri::WindowEvent::Resized(_)
-                        | tauri::WindowEvent::ScaleFactorChanged { .. }
-                ) {
-                    if let (Some(osd), Some(main)) = (
-                        window.try_state::<player::osd::Service>(),
-                        window.get_webview_window("main"),
-                    ) {
-                        let _ = osd.place(&main, None);
-                    }
-                }
-                if let tauri::WindowEvent::CloseRequested { api, .. } = event {
-                    api.prevent_close();
-                    if let Some(osd) = window.try_state::<player::osd::Service>() {
-                        osd.destroy();
-                    }
-                    if let (Some(player), Some(webview)) = (
-                        window.try_state::<player::Service>(),
-                        window.get_webview_window("main"),
-                    ) {
-                        player.shutdown(webview);
-                    } else {
-                        let _ = window.destroy();
-                    }
-                }
-            }
-        })
-        .invoke_handler(tauri::generate_handler![
-            bootstrap,
-            window_ui::window_system_menu,
-            save_preferences,
-            load_playlist,
-            player::player_status,
-            player::player_play,
-            player::player_pause,
-            player::player_volume,
-            player::player_stop,
-            player::player_reconnect,
-            player::player_cursor,
-            player::player_surface,
-            player::player_fullscreen,
-            player::player_diagnose,
-            player::osd::player_osd_update,
-            player::osd::player_osd_ready,
-            player::osd::player_osd_action,
-            media_controls::media_update
-        ])
+        });
+    #[cfg(desktop)]
+    let builder = desktop::configure(builder);
+    #[cfg(mobile)]
+    let builder = builder.invoke_handler(tauri::generate_handler![
+        bootstrap,
+        save_preferences,
+        load_playlist
+    ]);
+    builder
         .run(tauri::generate_context!())
         .expect("Failed to run PMTV");
+}
+
+/// Native playback, the overlay window and system media controls.
+#[cfg(desktop)]
+mod desktop {
+    use super::*;
+
+    pub fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
+        let window = app
+            .get_webview_window("main")
+            .ok_or("The main window is missing")?;
+        app.manage(player::Service::new(&window, app.path().resource_dir()?));
+        app.manage(media_controls::Service::new(&window));
+        app.manage(player::osd::Service::new(&window)?);
+        Ok(())
+    }
+
+    pub fn configure(builder: tauri::Builder<tauri::Wry>) -> tauri::Builder<tauri::Wry> {
+        builder
+            .on_window_event(|window, event| {
+                if window.label() == player::osd::LABEL {
+                    if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                        api.prevent_close();
+                        if let Some(main) = window.get_webview_window("main") {
+                            let _ = main.close();
+                        }
+                    }
+                }
+                if window.label() == "main" {
+                    if matches!(
+                        event,
+                        tauri::WindowEvent::Moved(_)
+                            | tauri::WindowEvent::Resized(_)
+                            | tauri::WindowEvent::ScaleFactorChanged { .. }
+                    ) {
+                        if let (Some(osd), Some(main)) = (
+                            window.try_state::<player::osd::Service>(),
+                            window.get_webview_window("main"),
+                        ) {
+                            let _ = osd.place(&main, None);
+                        }
+                    }
+                    if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                        api.prevent_close();
+                        if let Some(osd) = window.try_state::<player::osd::Service>() {
+                            osd.destroy();
+                        }
+                        if let (Some(player), Some(webview)) = (
+                            window.try_state::<player::Service>(),
+                            window.get_webview_window("main"),
+                        ) {
+                            player.shutdown(webview);
+                        } else {
+                            let _ = window.destroy();
+                        }
+                    }
+                }
+            })
+            .invoke_handler(tauri::generate_handler![
+                bootstrap,
+                window_ui::window_system_menu,
+                save_preferences,
+                load_playlist,
+                player::player_status,
+                player::player_play,
+                player::player_pause,
+                player::player_volume,
+                player::player_stop,
+                player::player_reconnect,
+                player::player_cursor,
+                player::player_surface,
+                player::player_fullscreen,
+                player::player_diagnose,
+                player::osd::player_osd_update,
+                player::osd::player_osd_ready,
+                player::osd::player_osd_action,
+                media_controls::media_update
+            ])
+    }
 }
 
 #[cfg(test)]

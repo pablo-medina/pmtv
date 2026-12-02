@@ -16,7 +16,7 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const windows = process.platform === 'win32';
 const downloads = path.join(os.tmpdir(), 'pmtv-setup');
 
-function run(command, args, options = {}) {
+export function run(command, args, options = {}) {
   const result = spawnSync(command, args, { encoding: 'utf8', windowsHide: true, ...options });
   return result.error ? null : result;
 }
@@ -35,7 +35,7 @@ export function addCargoToPath() {
   }
 }
 
-async function download(url, filename) {
+export async function download(url, filename) {
   await mkdir(downloads, { recursive: true });
   const file = path.join(downloads, filename);
   console.log(`Downloading ${url}`);
@@ -50,7 +50,7 @@ function powershellQuote(value) {
 }
 
 /** Runs an installer that may need administrator rights; Windows shows its UAC prompt. */
-function runElevated(file, args) {
+export function runElevated(file, args) {
   const script = `$p = Start-Process -FilePath ${powershellQuote(file)} -ArgumentList ${powershellQuote(args)} -Verb RunAs -Wait -PassThru; exit $p.ExitCode`;
   const result = run('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script], {
     stdio: 'inherit',
@@ -254,7 +254,7 @@ const linuxPackages = {
   },
 };
 
-function linuxManager() {
+export function linuxManager() {
   let distribution = '';
   try {
     const release = readFileSync('/etc/os-release', 'utf8');
@@ -270,7 +270,7 @@ function linuxManager() {
   return null;
 }
 
-function installLinuxPackages(manager, packages) {
+export function installLinuxPackages(manager, packages) {
   const root = process.getuid?.() === 0;
   if (!root && !succeeds('sudo', ['--version'])) return false;
   const elevate = (command) => (root ? command : ['sudo', ...command]);

@@ -1686,3 +1686,38 @@ select option {
     transition-delay: 0s, 700ms !important;
   }
 }
+
+/* Android: the webview cannot use element full screen, so the player covers the app while the
+   activity hides the system bars. */
+.player.pseudo-fullscreen {
+  position: fixed;
+  inset: 0;
+  z-index: 10000;
+  width: 100vw;
+  height: 100dvh;
+  border: 0;
+  border-radius: 0;
+}
+.player.pseudo-fullscreen .player-controls {
+  padding: 20px 30px;
+  height: 92px;
+}
+.player.pseudo-fullscreen .player-top {
+  padding: 25px 30px;
+}
+.android-app .search-box kbd {
+  display: none;
+}
+.android-app * {
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* Android TV: remote navigation needs an unmistakable focus position from across the room. */
+.tv-app :is(button, a, input, select, summary):focus-visible {
+  outline: 3px solid var(--accent);
+  outline-offset: 2px;
+}
+.tv-app .channel-select:focus-visible {
+  outline-offset: -3px;
+  background: rgb(255 255 255 / 0.08);
+}

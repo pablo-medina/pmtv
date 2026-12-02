@@ -5,11 +5,17 @@ import '@fontsource-variable/manrope';
 import './styles.css';
 import App from './App';
 import { NativeOsdWindow } from './NativeOsdWindow';
-import { desktop } from './bridge';
+import { android, desktop, television } from './bridge';
+import { startSpatialNavigation } from './spatial-navigation';
 
 if (desktop) {
   document.documentElement.classList.add('desktop-app');
   document.addEventListener('contextmenu', (event) => event.preventDefault());
+}
+if (android) {
+  document.documentElement.classList.add('android-app');
+  if (television) document.documentElement.classList.add('tv-app');
+  startSpatialNavigation();
 }
 
 const overlay = window.location.hash === '#player-osd';

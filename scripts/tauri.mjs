@@ -5,15 +5,23 @@ import { spawn } from 'node:child_process';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { addCargoToPath, preflight } from './preflight.mjs';
+import { applyAndroidEnvironment, ensureAndroidToolchain } from './android-toolchain.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const args = process.argv.slice(2);
 const command = args.find((arg) => !arg.startsWith('-'));
 
 addCargoToPath();
-if (command === 'dev' || command === 'build') {
+const android = command === 'android';
+const action = android ? args.filter((arg) => !arg.startsWith('-'))[1] : command;
+if (['dev', 'build', 'init', 'run'].includes(action)) {
   await preflight({ install: true });
   process.env.PMTV_PREFLIGHT_DONE = '1';
+  if (android) {
+    // Gradle, the NDK and the Tauri CLI read JAVA_HOME, ANDROID_HOME and NDK_HOME.
+    await ensureAndroidToolchain({ install: true });
+    applyAndroidEnvironment();
+  }
 }
 
 const cli = path.join(root, 'node_modules', '@tauri-apps', 'cli', 'tauri.js');

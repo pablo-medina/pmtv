@@ -1,0 +1,7 @@
+<resources xmlns:tools="http://schemas.android.com/tools">
+    <!-- Dark from the first frame, so the app never flashes white before the interface loads. -->
+    <style name="Theme.pmtv" parent="Theme.Material3.Dark.NoActionBar">
+        <item name="android:windowBackground">@color/pmtv_background</item>
+        <item name="android:colorBackground">@color/pmtv_background</item>
+    </style>
+</resources>

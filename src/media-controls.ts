@@ -5,6 +5,13 @@ import type { MediaKeyMappings } from './types';
 export type PlayerCommand = 'play' | 'pause' | 'toggle';
 export type MediaCommand = PlayerCommand | 'next' | 'previous' | 'stop' | 'mute' | 'none';
 export const playerCommandEvent = 'pmtv-player-command';
+/** Asks the web player to enter full screen (Android: selecting the playing channel again). */
+export const playerFullscreenEvent = 'pmtv-player-fullscreen';
+/**
+ * Android back button. Cancelable: a handler that consumes it calls preventDefault(), and an
+ * unhandled press leaves the app.
+ */
+export const backEvent = 'pmtv-back';
 
 export function mapMediaKey(key: string, mappings: MediaKeyMappings): MediaCommand {
   const binding =
@@ -29,6 +36,9 @@ export async function listenMediaKeys(handler: (key: string) => void): Promise<(
     MediaTrackNext: 'next',
     MediaTrackPrevious: 'previous',
     MediaStop: 'stop',
+    // Android TV remotes.
+    ChannelUp: 'next',
+    ChannelDown: 'previous',
   };
   const onKey = (event: KeyboardEvent) => {
     if (!event.repeat && keys[event.key]) {
