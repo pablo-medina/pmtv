@@ -23,6 +23,22 @@ Run the commands in the README. Unit tests are offline and deterministic; public
 15. Confirm startup is maximized. Restore, drag the custom title bar, double-click it, minimize/reactivate, resize from all edges/corners, and close. Confirm the maximize/restore icon tracks changes made through both the buttons and the operating system. Repeat at different display scales and across monitors; resizing must remain disabled in full screen.
 16. Right-click a channel, playing video (including full screen with hidden controls), search/source fields, selected text, settings, and the library background. Confirm native context-specific actions, working clipboard operations, no WebView reload/inspect menu, and visible popups near all screen edges. Verify delayed playback menu commands cannot affect a replacement session.
 
+## Linux in Docker
+
+`npm run linux:docker` tests Linux from any computer with Docker. The image is a bare Ubuntu 24.04 with only Node.js, Git and sudo, so every run also proves that `npm install` + `npm run tauri dev` installs the Linux prerequisites by itself. The container receives a clean clone of the current working tree, including uncommitted and untracked files, with Linux line endings.
+
+| Command                         | Result                                                                                       |
+| ------------------------------- | -------------------------------------------------------------------------------------------- |
+| `npm run linux:docker`          | Runs `npm run tauri dev` under pure Wayland (no X11 fallback). Ctrl+C stops the container.   |
+| `npm run linux:docker -- check` | Installs everything and runs build, unit tests, `cargo fmt`, Clippy and `cargo test`.        |
+| `npm run linux:docker -- shell` | Installs everything and opens a shell in the clone.                                          |
+| `npm run linux:docker -- stop`  | Stops a container left running, for example after closing the terminal.                      |
+| `npm run linux:docker -- clean` | Removes the container, the `pmtv-linux` image and the crate download cache.                  |
+| `--repo <url>`                  | Clones a remote repository instead of the working tree, for example to test what was pushed. |
+| `--fresh`                       | Skips the shared crate download cache.                                                       |
+
+On Windows, Docker Desktop shares the WSLg Wayland compositor and PulseAudio server, so the window and sound appear on the Windows desktop. On Linux hosts the session's Wayland socket and PulseAudio socket are shared. The container has no GPU acceleration: EGL/Mesa warnings and slow rendering there do not indicate a PMTV defect. A container run is a Linux build and integration check, not a substitute for testing playback on real Linux hardware.
+
 ## Platform coverage
 
 The source and CI target Windows, Linux, and macOS. A build passing on one operating system does not verify another system's codec support or media networking. Public streams may change between tests. Record the exact platform, webview, and observed result when reporting playback issues.

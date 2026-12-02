@@ -10,6 +10,7 @@
     "doctor": "node scripts/preflight.mjs",
     "setup": "node scripts/preflight.mjs --install && node scripts/prepare-native.mjs",
     "native:prepare": "node scripts/prepare-native.mjs",
+    "linux:docker": "node scripts/linux-docker.mjs",
     "desktop:dev": "node scripts/tauri.mjs dev",
     "desktop:build": "node scripts/tauri.mjs build && npm run native:stage",
     "native:stage": "node scripts/stage-native.mjs",

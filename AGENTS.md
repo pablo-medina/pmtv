@@ -11,4 +11,5 @@
 - Treat pause as explicit user intent. Preserve native video during buffering and audio-only advertisements; use actual output progress for stall recovery, with cancellable retries and session isolation.
 - Do not add accounts, telemetry, paid services, demo channels, or externally hosted application fonts without a user request.
 - Validate meaningful changes with `npm run build`, `npm test`, `cargo fmt --manifest-path src-tauri/Cargo.toml -- --check`, and `cargo test --manifest-path src-tauri/Cargo.toml`. Use `npm.cmd` on Windows.
+- For Linux changes made on another platform, use `npm run linux:docker -- check` (validation in a bare Ubuntu container) or `npm run linux:docker` (runs the app under Wayland); see `docs/testing.md`. Stop it afterwards with `npm run linux:docker -- stop`.
 - Distinguish automated validation from actual playback and cross-platform runtime checks.
