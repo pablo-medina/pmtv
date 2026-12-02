@@ -64,7 +64,7 @@ The dev server uses `http://127.0.0.1:1420`. The Tauri configuration and Vite po
 npm run android:build
 ```
 
-The first Android build installs JDK 17, the Android SDK and NDK, and the Rust Android targets; Google's SDK license is shown in the terminal for you to accept. On Windows it also asks, through an administrator prompt, to enable Developer Mode, which the Tauri CLI needs for symbolic links. `npm run android:emulator` starts an Android TV emulator (`-- phone` for a phone). Android plays HLS streams through the system WebView instead of libVLC, so fewer formats work than on desktop. See [docs/android.md](docs/android.md) for signing, installation on a TV and platform differences.
+The first Android build installs JDK 17, the Android SDK and NDK, and the Rust Android targets; Google's SDK license is shown in the terminal for you to accept. On Windows it also asks, through an administrator prompt, to enable Developer Mode, which the Tauri CLI needs for symbolic links. `npm run package:android` builds and copies the APK to `artifacts/PMTV-android-<version>.apk` (`-- --install` also installs it on connected devices). `npm run android:emulator` starts an Android TV emulator (`-- phone` for a phone). Android plays HLS streams through the system WebView instead of libVLC, so fewer formats work than on desktop. See [docs/android.md](docs/android.md) for signing, installation on a TV and platform differences.
 
 For a browser-only UI preview:
 
@@ -86,7 +86,7 @@ For an executable without an installer, run `npm run native:prepare`, `npm run t
 
 After the Windows x64 release build, `npm run package:portable` creates `artifacts/PMTV-windows-x64.zip`, including the engine, plugins, and license notices.
 
-The CI workflow checks Windows, Ubuntu, and macOS and compiles the desktop executable without creating or publishing installers.
+The CI workflow checks Windows, Ubuntu, and macOS and compiles the desktop executable without creating or publishing installers. Android is not built in CI; build it locally with `npm run package:android`.
 
 ## Validation
 

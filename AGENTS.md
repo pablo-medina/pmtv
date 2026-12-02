@@ -12,6 +12,6 @@
 - Do not add accounts, telemetry, paid services, demo channels, or externally hosted application fonts without a user request.
 - Validate meaningful changes with `npm run build`, `npm test`, `cargo fmt --manifest-path src-tauri/Cargo.toml -- --check`, and `cargo test --manifest-path src-tauri/Cargo.toml`. Use `npm.cmd` on Windows.
 - Interfaces must stay usable with a TV remote on Android: every control reachable with arrow keys (see `src/spatial-navigation.ts`) and the Back button handled.
-- For Android changes, build with `npm run android:build` and run it in `npm run android:emulator` (TV) or `npm run android:emulator -- phone`.
+- Android is built locally, not in CI: `npm run package:android` produces `artifacts/PMTV-android-<version>.apk`. For Android changes, build with `npm run android:build` and run it in `npm run android:emulator` (TV) or `npm run android:emulator -- phone`.
 - For Linux changes made on another platform, use `npm run linux:docker -- check` (validation in a bare Ubuntu container) or `npm run linux:docker` (runs the app under Wayland); see `docs/testing.md`. Stop it afterwards with `npm run linux:docker -- stop`.
 - Distinguish automated validation from actual playback and cross-platform runtime checks.

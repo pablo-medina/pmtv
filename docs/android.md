@@ -22,6 +22,18 @@ Google's `sdkmanager` shows the Android SDK license the first time; answer `y` i
 
 The universal APK is written to `src-tauri/gen/android/app/build/outputs/apk/universal/release/app-universal-release.apk`. It contains 64-bit and 32-bit ARM code (phones and most TV devices) and x86 code (emulators).
 
+### Packaging
+
+Android is built manually; the CI workflow only checks desktop. To produce an APK to share or install:
+
+```sh
+npm run package:android                 # build, then copy to artifacts/
+npm run package:android -- --install    # also install it on every connected device
+npm run package:android -- --no-build   # package (and optionally install) the last build
+```
+
+The result is `artifacts/PMTV-android-<version>.apk` with a `.sha256` checksum beside it. The script reports which key signed it.
+
 ### Signing
 
 Without configuration, release APKs are signed with the local Android debug key (`~/.android/debug.keystore`), so they install directly but an APK built on another computer cannot update them: uninstall first. For a stable key, create one and point `src-tauri/gen/android/keystore.properties` at it (the file is ignored by Git):
