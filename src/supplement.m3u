@@ -1,3 +1,5 @@
 #EXTM3U
 #EXTINF:-1 tvg-id="MasPerfil.ar" tvg-country="AR" tvg-logo="https://i.imgur.com/3wZdPwN.png" group-title="News",+Perfil
 https://unlimited1-us.dps.live/perfiltv/perfiltv.smil/perfiltv/livestream2/chunks.m3u8
+#EXTINF:-1 tvg-id="Telefe.ar" tvg-country="AR" tvg-logo="https://upload.wikimedia.org/wikipedia/commons/thumb/c/cc/Telefe_%28nuevo_logo%29.png/960px-Telefe_%28nuevo_logo%29.png" group-title="General",Telefe (720p)
+https://cdnbarinas.tvzamora.com/telefe/index.m3u8

@@ -2,6 +2,7 @@ import { invoke, isTauri } from '@tauri-apps/api/core';
 import { fetch as nativeFetch } from '@tauri-apps/plugin-http';
 import { DEFAULT_PLAYLIST, defaultPreferences } from './types';
 import supplement from './supplement.m3u?raw';
+import excludedStreams from './excluded-streams.txt?raw';
 import type { Bootstrap, Channel, Preferences } from './types';
 
 /** Methods exposed by the Android activity (MainActivity.kt) to the webview. */
@@ -68,11 +69,19 @@ export async function loadPlaylist(url: string): Promise<Channel[]> {
   const response = await fetch(url, { signal: AbortSignal.timeout(60_000) });
   if (!response.ok) throw new Error(`HTTP ${response.status}`);
   const channels = parsePlaylist(await response.text(), response.url);
-  return url === DEFAULT_PLAYLIST ? withSupplement(channels, response.url) : channels;
+  return url === DEFAULT_PLAYLIST ? curateDirectory(channels, response.url) : channels;
 }
 
-/** Adds the bundled channels whose stream URLs the directory does not already list. */
-export function withSupplement(channels: Channel[], base: string): Channel[] {
+export const excluded = new Set(
+  excludedStreams
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter((line) => line && !line.startsWith('#')),
+);
+
+/** Removes excluded streams and adds bundled channels the directory does not already list. */
+export function curateDirectory(directory: Channel[], base: string): Channel[] {
+  const channels = directory.filter((channel) => !excluded.has(channel.url));
   const known = new Set(channels.map((channel) => channel.url));
   return sortChannels([
     ...channels,

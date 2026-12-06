@@ -8,7 +8,7 @@ mod playlist;
 mod window_ui;
 
 use config::Preferences;
-use playlist::{http_url, parse_playlist, with_supplement, Channel};
+use playlist::{curate_directory, http_url, parse_playlist, Channel};
 use serde::Serialize;
 use std::{path::PathBuf, sync::Mutex, time::Duration};
 use tauri::{AppHandle, Manager, State};
@@ -90,7 +90,7 @@ async fn load_playlist(url: String, state: State<'_, AppState>) -> Result<Vec<Ch
         String::from_utf8(bytes).map_err(|_| "The playlist must use UTF-8 encoding".to_string())?;
     let channels = parse_playlist(&text, &base)?;
     Ok(if default_directory {
-        with_supplement(channels, &base)
+        curate_directory(channels, &base)
     } else {
         channels
     })

@@ -197,9 +197,22 @@ pub fn parse_playlist(text: &str, base: &Url) -> Result<Vec<Channel>, String> {
 /// Checked channels that PMTV adds to its default directory. Keep only working HTTP/HTTPS
 /// sources that the default directory lacks; the browser preview reads the same file.
 const SUPPLEMENT: &str = include_str!("../../src/supplement.m3u");
+/// Stream URLs of the default directory that were checked and no longer play.
+const EXCLUDED: &str = include_str!("../../src/excluded-streams.txt");
 
-/// Adds the supplementary channels whose stream URLs the directory does not already list.
-pub fn with_supplement(mut channels: Vec<Channel>, base: &Url) -> Vec<Channel> {
+fn excluded_streams() -> HashSet<&'static str> {
+    EXCLUDED
+        .lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty() && !line.starts_with('#'))
+        .collect()
+}
+
+/// Removes excluded streams from the default directory and adds the supplementary channels
+/// whose stream URLs it does not already list.
+pub fn curate_directory(mut channels: Vec<Channel>, base: &Url) -> Vec<Channel> {
+    let excluded = excluded_streams();
+    channels.retain(|channel| !excluded.contains(channel.url.as_str()));
     let Ok(extra) = parse_playlist(SUPPLEMENT, base) else {
         return channels;
     };
@@ -223,10 +236,29 @@ mod tests {
         assert!(extra
             .iter()
             .all(|channel| channel.url.starts_with("https://")));
-        let merged = with_supplement(extra.clone(), &base());
+        let merged = curate_directory(extra.clone(), &base());
         assert_eq!(merged.len(), extra.len());
-        let merged = with_supplement(Vec::new(), &base());
+        let merged = curate_directory(Vec::new(), &base());
         assert_eq!(merged.len(), extra.len());
+    }
+
+    #[test]
+    fn removes_excluded_streams_from_the_directory() {
+        let excluded = excluded_streams();
+        assert!(!excluded.is_empty());
+        let mut text = String::from("#EXTM3U\n#EXTINF:-1,Working\nhttps://example.com/live\n");
+        for url in &excluded {
+            text.push_str(&format!("#EXTINF:-1,Broken\n{url}\n"));
+        }
+        let directory = parse_playlist(&text, &base()).unwrap();
+        // The parser keeps excluded URLs byte for byte, so each one matches its entry.
+        assert_eq!(directory.len(), excluded.len() + 1);
+        let curated = curate_directory(directory, &base());
+        assert!(curated
+            .iter()
+            .all(|channel| !excluded.contains(channel.url.as_str())));
+        assert!(curated.iter().any(|channel| channel.name == "Working"));
+        assert!(curated.iter().all(|channel| channel.name != "Broken"));
     }
     fn base() -> Url {
         Url::parse("https://example.com/lists/world.m3u").unwrap()

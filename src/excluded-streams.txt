@@ -1,0 +1,15 @@
+# Stream URLs that PMTV removes from its default directory after checking that they no longer
+# play. One URL per line, exactly as the directory lists it; lines starting with # are comments.
+
+# Telefe (1080p): the server refuses connections (checked 2026-12-05). src/supplement.m3u has
+# a working Telefe source.
+http://45.173.231.22:8000/play/a053/index.m3u8
+
+# Telefe Buenos Aires (1080p): HTTP 403 on every request (checked 2026-12-05).
+http://45.134.141.161:2200/ARG/TELEFE_HD/index.m3u8
+
+# Telefe Internacional (1080p): the server refuses or times out connections (checked 2026-12-05).
+http://200.115.120.1:8000/play/ca016/index.m3u8
+
+# Telefe Tucuman (1080p): HTTP 403 on every request (checked 2026-12-05).
+https://g2.mc-hor.transport.edge-access.net/a05/ngrp:elochotv-100168_all/Playlist.m3u8?sense=true
