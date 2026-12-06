@@ -1,6 +1,7 @@
 import { invoke, isTauri } from '@tauri-apps/api/core';
 import { fetch as nativeFetch } from '@tauri-apps/plugin-http';
-import { defaultPreferences } from './types';
+import { DEFAULT_PLAYLIST, defaultPreferences } from './types';
+import supplement from './supplement.m3u?raw';
 import type { Bootstrap, Channel, Preferences } from './types';
 
 /** Methods exposed by the Android activity (MainActivity.kt) to the webview. */
@@ -66,7 +67,24 @@ export async function loadPlaylist(url: string): Promise<Channel[]> {
   // Browser previews use an equivalent parser; the apps use the Rust parser.
   const response = await fetch(url, { signal: AbortSignal.timeout(60_000) });
   if (!response.ok) throw new Error(`HTTP ${response.status}`);
-  const text = await response.text();
+  const channels = parsePlaylist(await response.text(), response.url);
+  return url === DEFAULT_PLAYLIST ? withSupplement(channels, response.url) : channels;
+}
+
+/** Adds the bundled channels whose stream URLs the directory does not already list. */
+export function withSupplement(channels: Channel[], base: string): Channel[] {
+  const known = new Set(channels.map((channel) => channel.url));
+  return sortChannels([
+    ...channels,
+    ...parsePlaylist(supplement, base).filter((channel) => !known.has(channel.url)),
+  ]);
+}
+
+function sortChannels(channels: Channel[]): Channel[] {
+  return channels.sort((a, b) => (a.name.toLowerCase() < b.name.toLowerCase() ? -1 : 1));
+}
+
+export function parsePlaylist(text: string, base: string): Channel[] {
   if (!text.trimStart().startsWith('#EXTM3U') || /#EXT-X-(TARGETDURATION|STREAM-INF):/.test(text)) {
     throw new Error('The source must be an extended M3U channel directory.');
   }
@@ -94,7 +112,7 @@ export async function loadPlaylist(url: string): Promise<Channel[]> {
       pending = null;
       let stream: URL;
       try {
-        stream = new URL(line, response.url);
+        stream = new URL(line, base);
       } catch {
         continue;
       }
@@ -116,7 +134,7 @@ export async function loadPlaylist(url: string): Promise<Channel[]> {
       try {
         const value = metadata.attrs['tvg-logo'];
         if (value) {
-          const image = new URL(value, response.url);
+          const image = new URL(value, base);
           if (['http:', 'https:'].includes(image.protocol) && !image.username && !image.password)
             logo = image.href;
         }
@@ -137,7 +155,7 @@ export async function loadPlaylist(url: string): Promise<Channel[]> {
     }
   }
   if (!channels.length) throw new Error('The playlist contains no supported channels.');
-  return channels.sort((a, b) => (a.name.toLowerCase() < b.name.toLowerCase() ? -1 : 1));
+  return sortChannels(channels);
 }
 
 export const mediaFetch: typeof fetch = nativeApp ? nativeFetch : globalThis.fetch.bind(globalThis);

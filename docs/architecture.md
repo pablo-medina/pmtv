@@ -10,7 +10,7 @@ The Tauri window hosts a local React/Vite application. The Rust backend exposes 
 | `load_playlist`    | Fetch, validate, and parse an HTTP/HTTPS extended M3U channel directory. |
 | `save_preferences` | Validate preferences and replace the local preferences file.             |
 
-`src-tauri/src/playlist.rs` parses extended M3U entries. It supports quoted and unquoted metadata, commas inside quotes and channel names, UTF-8/BOM/CRLF, relative media and logo URLs, `#EXTGRP`, and URL deduplication. Channel IDs use explicit FNV-1a over the normalized stream URL so favorites remain stable between platforms and launches. Different URLs for one broadcaster remain distinct stream variants. Raw non-HTTP protocols are excluded. HLS media/master manifests are rejected as catalog sources.
+`src-tauri/src/playlist.rs` parses extended M3U entries. It supports quoted and unquoted metadata, commas inside quotes and channel names, UTF-8/BOM/CRLF, relative media and logo URLs, `#EXTGRP`, and URL deduplication. Channel IDs use explicit FNV-1a over the normalized stream URL so favorites remain stable between platforms and launches. Different URLs for one broadcaster remain distinct stream variants. Raw non-HTTP protocols are excluded. HLS media/master manifests are rejected as catalog sources. When the default iptv-org directory is loaded, `src/supplement.m3u` adds checked channels whose stream URLs that directory lacks; both parsers read the same bundled file, and other playlists are left unchanged.
 
 Directory downloads have a 16 MiB limit, 15-second connect timeout, 60-second overall timeout, and an eight-redirect limit. HTTPS certificate validation remains enabled.
 

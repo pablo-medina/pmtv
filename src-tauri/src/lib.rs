@@ -8,7 +8,7 @@ mod playlist;
 mod window_ui;
 
 use config::Preferences;
-use playlist::{http_url, parse_playlist, Channel};
+use playlist::{http_url, parse_playlist, with_supplement, Channel};
 use serde::Serialize;
 use std::{path::PathBuf, sync::Mutex, time::Duration};
 use tauri::{AppHandle, Manager, State};
@@ -61,6 +61,7 @@ fn save_preferences(preferences: Preferences, state: State<'_, AppState>) -> Res
 
 #[tauri::command]
 async fn load_playlist(url: String, state: State<'_, AppState>) -> Result<Vec<Channel>, String> {
+    let default_directory = url == config::DEFAULT_PLAYLIST;
     let url = http_url(&url)?;
     let mut response = state
         .client
@@ -87,7 +88,12 @@ async fn load_playlist(url: String, state: State<'_, AppState>) -> Result<Vec<Ch
     }
     let text =
         String::from_utf8(bytes).map_err(|_| "The playlist must use UTF-8 encoding".to_string())?;
-    parse_playlist(&text, &base)
+    let channels = parse_playlist(&text, &base)?;
+    Ok(if default_directory {
+        with_supplement(channels, &base)
+    } else {
+        channels
+    })
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]

@@ -432,9 +432,32 @@ pub fn player_surface(
     Ok(())
 }
 
+/// Windows keeps `WS_MAXIMIZE` on a full-screen window, and tao clamps the client area of an
+/// undecorated maximized window to the monitor work area. Full screen from the maximized
+/// startup window therefore left the taskbar strip uncovered at the bottom.
+#[cfg(windows)]
+static RESTORE_MAXIMIZED: AtomicBool = AtomicBool::new(false);
+
 #[tauri::command]
 pub async fn player_fullscreen(fullscreen: bool, window: WebviewWindow) -> Result<(), String> {
-    window.set_fullscreen(fullscreen).map_err(|e| e.to_string())
+    #[cfg(windows)]
+    if fullscreen
+        && !window.is_fullscreen().map_err(|e| e.to_string())?
+        && window.is_maximized().map_err(|e| e.to_string())?
+    {
+        // Window operations run in order on the UI thread, so tao saves the restored
+        // placement before it sizes the window to the monitor.
+        window.unmaximize().map_err(|e| e.to_string())?;
+        RESTORE_MAXIMIZED.store(true, Ordering::SeqCst);
+    }
+    window
+        .set_fullscreen(fullscreen)
+        .map_err(|e| e.to_string())?;
+    #[cfg(windows)]
+    if !fullscreen && RESTORE_MAXIMIZED.swap(false, Ordering::SeqCst) {
+        window.maximize().map_err(|e| e.to_string())?;
+    }
+    Ok(())
 }
 
 #[tauri::command]

@@ -194,9 +194,40 @@ pub fn parse_playlist(text: &str, base: &Url) -> Result<Vec<Channel>, String> {
     Ok(channels)
 }
 
+/// Checked channels that PMTV adds to its default directory. Keep only working HTTP/HTTPS
+/// sources that the default directory lacks; the browser preview reads the same file.
+const SUPPLEMENT: &str = include_str!("../../src/supplement.m3u");
+
+/// Adds the supplementary channels whose stream URLs the directory does not already list.
+pub fn with_supplement(mut channels: Vec<Channel>, base: &Url) -> Vec<Channel> {
+    let Ok(extra) = parse_playlist(SUPPLEMENT, base) else {
+        return channels;
+    };
+    let known: HashSet<String> = channels.iter().map(|channel| channel.url.clone()).collect();
+    channels.extend(
+        extra
+            .into_iter()
+            .filter(|channel| !known.contains(&channel.url)),
+    );
+    channels.sort_by_cached_key(|channel| channel.name.to_lowercase());
+    channels
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn supplement_parses_and_skips_streams_the_directory_already_has() {
+        let extra = parse_playlist(SUPPLEMENT, &base()).unwrap();
+        assert!(extra
+            .iter()
+            .all(|channel| channel.url.starts_with("https://")));
+        let merged = with_supplement(extra.clone(), &base());
+        assert_eq!(merged.len(), extra.len());
+        let merged = with_supplement(Vec::new(), &base());
+        assert_eq!(merged.len(), extra.len());
+    }
     fn base() -> Url {
         Url::parse("https://example.com/lists/world.m3u").unwrap()
     }

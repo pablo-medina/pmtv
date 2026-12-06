@@ -108,28 +108,34 @@ export function useFullscreenOsd(fullscreen: boolean, pinned: boolean) {
       if (event.key === 'Tab') keyboardMode.current = true;
       reveal();
     };
+    window.addEventListener('keydown', onWindowKeyDown);
+    window.addEventListener('wheel', reveal, { passive: true });
+    return () => {
+      active = false;
+      clearInterval(timer);
+      window.removeEventListener('keydown', onWindowKeyDown);
+      window.removeEventListener('wheel', reveal);
+    };
+  }, [fullscreen, pinned, reveal]);
+  // Releases are tracked in windowed mode too: a click on the full-screen button starts in a
+  // window, and a press without its release would otherwise keep full-screen controls pinned.
+  useEffect(() => {
     const release = () => {
       pressed.current = false;
       reveal();
     };
-    window.addEventListener('keydown', onWindowKeyDown);
     window.addEventListener('pointerup', release);
     window.addEventListener('pointercancel', release);
-    window.addEventListener('wheel', reveal, { passive: true });
     // A native menu or focus change can swallow the matching pointerup.
     window.addEventListener('blur', release);
     window.addEventListener('contextmenu', release);
     return () => {
-      window.removeEventListener('blur', release);
-      window.removeEventListener('contextmenu', release);
-      active = false;
-      clearInterval(timer);
-      window.removeEventListener('keydown', onWindowKeyDown);
       window.removeEventListener('pointerup', release);
       window.removeEventListener('pointercancel', release);
-      window.removeEventListener('wheel', reveal);
+      window.removeEventListener('blur', release);
+      window.removeEventListener('contextmenu', release);
     };
-  }, [fullscreen, pinned, reveal]);
+  }, [reveal]);
   return {
     visible: !fullscreen || visible || pinned,
     reveal,
