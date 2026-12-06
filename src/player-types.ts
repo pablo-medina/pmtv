@@ -3,9 +3,9 @@ export interface PlayerProps {
   channel: Channel | null;
   language: Language;
   preferences: Preferences;
-  isFavorite: boolean;
+  /** The current programme title from the guide, if one is known. */
+  programme: string | null;
   canExplore: boolean;
-  onFavorite: () => void;
   onExplore: () => void;
   onStep: (direction: number) => void;
   onVolume: (volume: number, muted: boolean) => void;
@@ -38,4 +38,5 @@ export interface NativeSnapshot {
   hasVideo: boolean;
   reconnectAttempt: number;
   retryInMs: number;
+  audioEffects: boolean;
 }

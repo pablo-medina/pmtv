@@ -17,11 +17,19 @@ pub enum Decision {
     Reopen,
 }
 
+/// Automatic retries before a selection has ever played. A stream that cannot connect at all
+/// fails fast with a diagnostic instead of looping; backoff is for streams that drop later.
+pub const INITIAL_RETRIES: u32 = 1;
+/// Seconds without any output before the first connection counts as failed.
+pub const INITIAL_TIMEOUT: u64 = 25;
+
 pub struct Monitor {
     pub paused: bool,
     pub has_video: bool,
     pub attempts: u32,
     pub retry_at: Option<Duration>,
+    /// Output started at least once for this selection; only then do failures reconnect.
+    pub played: bool,
     previous: Sample,
     last_output: Duration,
     healthy_since: Option<Duration>,
@@ -35,6 +43,7 @@ impl Monitor {
             has_video: false,
             attempts: 0,
             retry_at: None,
+            played: false,
             previous: Sample::default(),
             last_output: now,
             healthy_since: None,
@@ -60,11 +69,18 @@ impl Monitor {
         }
     }
 
-    pub fn failed(&mut self, now: Duration) {
+    /// Records a failed attempt. Returns false when the selection never played and should
+    /// stop with an error: after a connection timeout, or once the quick retry is used up.
+    pub fn failed(&mut self, now: Duration, timed_out: bool) -> bool {
+        self.healthy_since = None;
+        if !self.played && (timed_out || self.attempts >= INITIAL_RETRIES) {
+            self.retry_at = None;
+            return false;
+        }
         let delay = [1, 2, 4, 8, 15, 30][(self.attempts as usize).min(5)];
         self.attempts = self.attempts.saturating_add(1);
         self.retry_at = Some(now + Duration::from_secs(delay));
-        self.healthy_since = None;
+        true
     }
 
     pub fn tick(&mut self, sample: Sample, now: Duration) -> Decision {
@@ -74,8 +90,11 @@ impl Monitor {
         if let Some(deadline) = self.retry_at {
             return if now >= deadline {
                 Decision::Reopen
-            } else {
+            } else if self.played {
                 Decision::Status("reconnecting")
+            } else {
+                // The quick retry of a first connection is still part of connecting.
+                Decision::Status("connecting")
             };
         }
         let video_moved = sample
@@ -94,6 +113,7 @@ impl Monitor {
         if video_moved || audio_moved || fallback {
             self.last_output = now;
             self.had_output = true;
+            self.played = true;
             let healthy_since = self.healthy_since.get_or_insert(now);
             if now.saturating_sub(*healthy_since) >= Duration::from_secs(20) {
                 self.attempts = 0;
@@ -106,7 +126,13 @@ impl Monitor {
             return Decision::Recover;
         }
         let stalled_for = now.saturating_sub(self.last_output);
-        let timeout = if self.had_output { 20 } else { 40 };
+        let timeout = if self.had_output {
+            20
+        } else if self.played {
+            40
+        } else {
+            INITIAL_TIMEOUT
+        };
         if stalled_for >= Duration::from_secs(timeout)
             || (sample.state == 4 && stalled_for >= Duration::from_secs(5))
         {
@@ -142,6 +168,7 @@ mod tests {
     #[test]
     fn retries_an_ended_stream_with_bounded_backoff() {
         let mut monitor = Monitor::new(at(0));
+        monitor.tick(video(1), at(0));
         assert_eq!(
             monitor.tick(
                 Sample {
@@ -153,7 +180,7 @@ mod tests {
             Decision::Recover
         );
         for expected in [1, 2, 4, 8, 15, 30, 30, 30] {
-            monitor.failed(at(10));
+            assert!(monitor.failed(at(10), false));
             assert_eq!(monitor.retry_at, Some(at(10 + expected)));
             assert_eq!(
                 monitor.tick(video(0), at(10)),
@@ -189,7 +216,7 @@ mod tests {
         assert_eq!(monitor.tick(paused, at(6)), Decision::Recover);
         monitor.set_paused(true, at(6));
         assert_eq!(monitor.tick(paused, at(600)), Decision::Status("paused"));
-        monitor.failed(at(600));
+        assert!(monitor.failed(at(600), false));
         assert_eq!(monitor.tick(paused, at(999)), Decision::Status("paused"));
         monitor.set_paused(false, at(999));
         assert_eq!(monitor.tick(paused, at(999)), Decision::Reopen);
@@ -221,13 +248,44 @@ mod tests {
     #[test]
     fn successful_recovery_resets_backoff_only_after_stable_output() {
         let mut monitor = Monitor::new(at(0));
-        monitor.failed(at(0));
+        monitor.tick(video(1), at(0));
+        assert!(monitor.failed(at(0), false));
         monitor.opened(at(1));
-        monitor.tick(video(1), at(2));
+        monitor.tick(video(2), at(2));
         assert_eq!(monitor.attempts, 1);
         for second in 3..=22 {
             monitor.tick(video(second), at(second as u64));
         }
         assert_eq!(monitor.attempts, 0);
+    }
+    #[test]
+    fn a_stream_that_never_plays_fails_fast_instead_of_looping() {
+        // An immediate error gets one quick retry, then stops.
+        let mut monitor = Monitor::new(at(0));
+        assert!(monitor.failed(at(1), false));
+        assert_eq!(monitor.retry_at, Some(at(2)));
+        monitor.opened(at(2));
+        assert!(!monitor.failed(at(3), false));
+        assert_eq!(monitor.retry_at, None);
+        // A connection that produces nothing times out once and stops without retrying.
+        let mut monitor = Monitor::new(at(0));
+        assert_eq!(
+            monitor.tick(video(0), at(INITIAL_TIMEOUT - 1)),
+            Decision::Status("connecting")
+        );
+        assert_eq!(
+            monitor.tick(video(0), at(INITIAL_TIMEOUT)),
+            Decision::Recover
+        );
+        assert!(!monitor.failed(at(INITIAL_TIMEOUT), true));
+    }
+    #[test]
+    fn a_stream_that_played_keeps_reconnecting_after_timeouts() {
+        let mut monitor = Monitor::new(at(0));
+        monitor.tick(video(1), at(1));
+        for attempt in 0..10 {
+            assert!(monitor.failed(at(100 * attempt), true));
+            monitor.opened(at(100 * attempt + 30));
+        }
     }
 }

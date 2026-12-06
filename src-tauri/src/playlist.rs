@@ -10,6 +10,8 @@ pub struct Channel {
     pub logo: Option<String>,
     pub group: String,
     pub country: Option<String>,
+    /// The playlist's `tvg-id`, kept for programme guide lookups.
+    pub tvg_id: Option<String>,
     pub url: String,
     pub user_agent: Option<String>,
     pub referer: Option<String>,
@@ -181,6 +183,10 @@ pub fn parse_playlist(text: &str, base: &Url) -> Result<Vec<Channel>, String> {
                 logo,
                 group,
                 country,
+                tvg_id: attrs
+                    .get("tvg-id")
+                    .map(|id| id.trim().to_string())
+                    .filter(|id| !id.is_empty() && id.len() <= 200),
                 url: url.into(),
                 user_agent: user_agent.take(),
                 referer: referer.take(),
@@ -200,11 +206,14 @@ const SUPPLEMENT: &str = include_str!("../../src/supplement.m3u");
 /// Stream URLs of the default directory that were checked and no longer play.
 const EXCLUDED: &str = include_str!("../../src/excluded-streams.txt");
 
-fn excluded_streams() -> HashSet<&'static str> {
+fn excluded_streams() -> HashSet<String> {
     EXCLUDED
         .lines()
-        .map(str::trim)
-        .filter(|line| !line.is_empty() && !line.starts_with('#'))
+        // The URL is the first field; a comment (channel and reason) may follow it.
+        .filter_map(|line| line.split_whitespace().next())
+        .filter(|line| !line.starts_with('#'))
+        // Normalize like the parser does (trailing slash, percent-encoding) so URLs match.
+        .map(|line| Url::parse(line).map_or_else(|_| line.to_string(), String::from))
         .collect()
 }
 
@@ -233,9 +242,10 @@ mod tests {
     #[test]
     fn supplement_parses_and_skips_streams_the_directory_already_has() {
         let extra = parse_playlist(SUPPLEMENT, &base()).unwrap();
-        assert!(extra
-            .iter()
-            .all(|channel| channel.url.starts_with("https://")));
+        assert!(extra.len() > 300);
+        assert!(extra.iter().all(
+            |channel| channel.url.starts_with("https://") || channel.url.starts_with("http://")
+        ));
         let merged = curate_directory(extra.clone(), &base());
         assert_eq!(merged.len(), extra.len());
         let merged = curate_directory(Vec::new(), &base());
@@ -251,7 +261,7 @@ mod tests {
             text.push_str(&format!("#EXTINF:-1,Broken\n{url}\n"));
         }
         let directory = parse_playlist(&text, &base()).unwrap();
-        // The parser keeps excluded URLs byte for byte, so each one matches its entry.
+        // Excluded URLs are normalized like parsed ones, so each one matches its entry.
         assert_eq!(directory.len(), excluded.len() + 1);
         let curated = curate_directory(directory, &base());
         assert!(curated

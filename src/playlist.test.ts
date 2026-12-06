@@ -17,7 +17,7 @@ describe('playlist parsing in the browser preview', () => {
   it('adds only supplementary channels the directory does not already list', () => {
     const extra = parsePlaylist(supplement, base);
     expect(extra.length).toBeGreaterThan(0);
-    expect(extra.every((channel) => channel.url.startsWith('https://'))).toBe(true);
+    expect(extra.every((channel) => /^https?:\/\//.test(channel.url))).toBe(true);
     expect(curateDirectory([], base)).toHaveLength(extra.length);
     expect(curateDirectory([...extra], base)).toHaveLength(extra.length);
   });
@@ -28,7 +28,7 @@ describe('playlist parsing in the browser preview', () => {
       `#EXTM3U\n#EXTINF:-1,Working\nhttps://example.com/live\n${broken}`,
       base,
     );
-    // The parser keeps excluded URLs byte for byte, so each one matches its entry.
+    // Excluded URLs are normalized like parsed ones, so each one matches its entry.
     expect(directory).toHaveLength(excluded.size + 1);
     const names = curateDirectory(directory, base).map((channel) => channel.name);
     expect(names).toContain('Working');

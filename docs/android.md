@@ -82,12 +82,14 @@ The first run downloads the emulator and an Android 14 system image and creates 
 | Full screen    | Native window full screen with an overlay window for the OSD | The player covers the interface and the system bars are hidden               |
 | Controls       | Mouse, keyboard, system media keys                           | Touch, TV remote D-pad, media and channel keys, Back button                  |
 | Screen sleep   | Blocked through the operating system while playing           | `FLAG_KEEP_SCREEN_ON` while video plays                                      |
+| Audio effects  | libVLC equalizer and compressor filters                      | Web Audio graph on the video element                                         |
 
 Channels that only work on desktop (non-HLS formats or codecs the WebView cannot decode) report an unsupported stream on Android. Android WebView cancels the HTML Fullscreen API, so `MainActivity.kt` exposes `window.PmtvAndroid` (`isTelevision`, `setKeepScreenOn`, `setImmersive`) to the interface instead.
 
 ## Using it on a TV
 
 - Arrow keys move focus to the nearest control in that direction; OK selects it.
+- Channel rows scroll horizontally as focus moves along them; the audio equalizer's sliders change with left/right.
 - Selecting a channel plays it in the preview. Selecting the playing channel again opens it in full screen.
 - In full screen, any key shows the controls, which fade out after a few seconds. Channel up/down keys change channels.
 - Back closes settings, then leaves full screen, then leaves the app.

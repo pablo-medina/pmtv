@@ -2531,11 +2531,13 @@ version = "0.1.0"
 dependencies = [
  "cc",
  "dbus",
+ "flate2",
  "gtk",
  "libloading 0.8.9",
  "objc2",
  "objc2-app-kit",
  "objc2-foundation",
+ "quick-xml",
  "serde",
  "serde_json",
  "souvlaki",

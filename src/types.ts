@@ -15,9 +15,35 @@ export interface Channel {
   logo: string | null;
   group: string;
   country: string | null;
+  /** The playlist's tvg-id, used only for programme guide lookups. */
+  tvgId?: string | null;
   url: string;
   userAgent?: string | null;
   referer?: string | null;
+}
+
+/** Equalizer and loudness settings; `bands` are ten ISO octave bands (31 Hz–16 kHz) in dB. */
+export interface AudioSettings {
+  normalize: boolean;
+  equalizer: boolean;
+  preset: string;
+  bands: number[];
+  preamp: number;
+}
+
+export interface Programme {
+  title: string;
+  subtitle: string | null;
+  description: string | null;
+  category: string | null;
+  /** Unix time in milliseconds. */
+  start: number;
+  stop: number;
+}
+
+export interface Listing {
+  programmes: Programme[];
+  source: string;
 }
 
 export interface Preferences {
@@ -28,6 +54,7 @@ export interface Preferences {
   volume: number;
   muted: boolean;
   mediaKeys: MediaKeyMappings;
+  audio: AudioSettings;
 }
 
 export interface Bootstrap {
@@ -47,4 +74,11 @@ export const defaultPreferences: Preferences = {
   volume: 0.8,
   muted: false,
   mediaKeys: { playPause: 'toggle', next: 'next', previous: 'previous', stop: 'stop' },
+  audio: {
+    normalize: false,
+    equalizer: false,
+    preset: 'flat',
+    bands: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+    preamp: 0,
+  },
 };

@@ -13,6 +13,8 @@ pub const LABEL: &str = "player-osd";
 pub struct View {
     session_id: String,
     channel_name: String,
+    #[serde(default)]
+    programme: String,
     language: String,
     volume: f64,
     muted: bool,
@@ -29,6 +31,7 @@ impl View {
         if self.session_id.is_empty()
             || self.session_id.len() > 100
             || self.channel_name.len() > 2048
+            || self.programme.len() > 2048
             || !matches!(self.language.as_str(), "en" | "es")
             || !self.volume.is_finite()
             || !(0.0..=1.0).contains(&self.volume)
@@ -264,6 +267,7 @@ mod tests {
         View {
             session_id: "current".into(),
             channel_name: "Channel".into(),
+            programme: String::new(),
             language: "en".into(),
             volume: 0.8,
             muted: false,

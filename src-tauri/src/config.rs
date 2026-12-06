@@ -48,6 +48,47 @@ impl Default for MediaKeys {
     }
 }
 
+/// Equalizer and loudness normalization. `bands` are ten ISO octave bands from 31 Hz to
+/// 16 kHz in dB; `preset` names the frontend preset the bands came from ("custom" otherwise).
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase", default)]
+pub struct AudioSettings {
+    pub normalize: bool,
+    pub equalizer: bool,
+    pub preset: String,
+    pub bands: Vec<f32>,
+    pub preamp: f32,
+}
+impl Default for AudioSettings {
+    fn default() -> Self {
+        Self {
+            normalize: false,
+            equalizer: false,
+            preset: "flat".into(),
+            bands: vec![0.0; 10],
+            preamp: 0.0,
+        }
+    }
+}
+impl AudioSettings {
+    pub fn validate(&self) -> Result<(), String> {
+        let gain = |value: &f32| value.is_finite() && (-20.0..=20.0).contains(value);
+        if self.bands.len() != 10
+            || !self.bands.iter().all(gain)
+            || !gain(&self.preamp)
+            || self.preset.is_empty()
+            || self.preset.len() > 32
+            || !self
+                .preset
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-')
+        {
+            return Err("Invalid audio settings".into());
+        }
+        Ok(())
+    }
+}
+
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Preferences {
@@ -58,6 +99,7 @@ pub struct Preferences {
     pub volume: f64,
     pub muted: bool,
     pub media_keys: MediaKeys,
+    pub audio: AudioSettings,
 }
 impl Default for Preferences {
     fn default() -> Self {
@@ -69,12 +111,14 @@ impl Default for Preferences {
             volume: 0.8,
             muted: false,
             media_keys: MediaKeys::default(),
+            audio: AudioSettings::default(),
         }
     }
 }
 impl Preferences {
     pub fn validate(&self) -> Result<(), String> {
         http_url(&self.playlist_url)?;
+        self.audio.validate()?;
         if !self.volume.is_finite()
             || !(0.0..=1.0).contains(&self.volume)
             || self.favorites.len() > 10000
@@ -190,6 +234,12 @@ mod tests {
                 .to_string_lossy()
                 .starts_with("pmtv.config.invalid-")));
         assert!(parse(br#"{"mediaKeys":{"next":"execute"}}"#).is_none());
+        assert!(parse(br#"{"audio":{"bands":[1,2,3]}}"#).is_none());
+        assert!(parse(br#"{"audio":{"preamp":99}}"#).is_none());
+        let audio = parse(br#"{"audio":{"equalizer":true,"preset":"voice"}}"#)
+            .unwrap()
+            .audio;
+        assert!(audio.equalizer && !audio.normalize && audio.bands.len() == 10);
         fs::remove_dir_all(directory).unwrap();
     }
 }

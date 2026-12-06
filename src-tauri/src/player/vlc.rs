@@ -188,11 +188,92 @@ impl Api {
     }
 }
 
+/// The few libvlccore functions PMTV uses for audio processing. libVLC 3 exposes only the
+/// equalizer publicly and replaces the whole filter chain with it, so PMTV sets the player's
+/// "audio-filter" chain and filter parameters itself, exactly as libvlc_media_player_set_equalizer
+/// does internally: on the player for future audio outputs, and on the live output.
+struct Core {
+    _library: Library,
+    var_create: unsafe extern "C" fn(Handle, *const c_char, c_int) -> c_int,
+    var_type: unsafe extern "C" fn(Handle, *const c_char) -> c_int,
+    var_set: unsafe extern "C" fn(Handle, *const c_char, c_int, Value) -> c_int,
+    list_children: unsafe extern "C" fn(Handle) -> *mut List,
+    list_release: unsafe extern "C" fn(*mut List),
+}
+
+// vlc_value_t and vlc_list_t from the libVLC 3 ABI.
+#[repr(C)]
+#[derive(Clone, Copy)]
+union Value {
+    integer: i64,
+    boolean: bool,
+    float: f32,
+    string: *const c_char,
+    address: *mut c_void,
+}
+#[repr(C)]
+struct List {
+    kind: c_int,
+    count: c_int,
+    values: *mut Value,
+}
+const VAR_BOOL: c_int = 0x20;
+const VAR_STRING: c_int = 0x40;
+const VAR_FLOAT: c_int = 0x50;
+
+impl Core {
+    unsafe fn load(path: &Path) -> Result<Self, String> {
+        let library = Library::new(path).map_err(|e| e.to_string())?;
+        macro_rules! symbol {
+            ($name:literal) => {
+                *library
+                    .get(concat!($name, "\0").as_bytes())
+                    .map_err(|e| e.to_string())?
+            };
+        }
+        Ok(Self {
+            var_create: symbol!("var_Create"),
+            var_type: symbol!("var_Type"),
+            var_set: symbol!("var_SetChecked"),
+            list_children: symbol!("vlc_list_children"),
+            list_release: symbol!("vlc_list_release"),
+            _library: library,
+        })
+    }
+    unsafe fn set(&self, object: Handle, name: &CStr, kind: c_int, value: Value) {
+        if (self.var_type)(object, name.as_ptr()) == 0 {
+            (self.var_create)(object, name.as_ptr(), kind);
+        }
+        (self.var_set)(object, name.as_ptr(), kind, value);
+    }
+}
+
+/// Equalizer and loudness settings for libVLC's "equalizer" and "compressor" filters.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct AudioEffects {
+    /// Ten ISO bands from 31 Hz to 16 kHz, in dB (-20 to 20), or None when disabled.
+    pub equalizer: Option<([f32; 10], f32)>,
+    pub normalize: bool,
+}
+
+// Gentle broadcast-style leveling: compress above -20 dBFS at 4:1, then restore loudness.
+const COMPRESSOR: [(&CStr, f32); 7] = [
+    (c"compressor-rms-peak", 0.2),
+    (c"compressor-attack", 25.0),
+    (c"compressor-release", 250.0),
+    (c"compressor-threshold", -20.0),
+    (c"compressor-ratio", 4.0),
+    (c"compressor-knee", 6.0),
+    (c"compressor-makeup-gain", 8.0),
+];
+
 pub struct Engine {
     api: Api,
     instance: Handle,
     player: Handle,
     media: Handle,
+    core: Option<Core>,
+    filters: String,
     logs: Box<LogBuffer>,
     #[cfg(target_os = "linux")]
     frames: std::sync::Arc<super::frames::Store>,
@@ -226,7 +307,20 @@ impl Engine {
         let mut failures = vec![];
         for path in candidates {
             match unsafe { Api::load(&path) } {
-                Ok(api) => return unsafe { Self::create(api, drawable) },
+                Ok(api) => {
+                    // libvlccore sits next to libvlc; without it only audio effects are lost.
+                    let core_name = if cfg!(windows) {
+                        "libvlccore.dll"
+                    } else if cfg!(target_os = "macos") {
+                        "libvlccore.dylib"
+                    } else {
+                        "libvlccore.so.9"
+                    };
+                    let core = [path.with_file_name(core_name), PathBuf::from(core_name)]
+                        .iter()
+                        .find_map(|candidate| unsafe { Core::load(candidate).ok() });
+                    return unsafe { Self::create(api, core, drawable) };
+                }
                 Err(error) => failures.push(format!("{}: {error}", path.display())),
             }
         }
@@ -235,7 +329,7 @@ impl Engine {
         Err(error)
     }
 
-    unsafe fn create(api: Api, drawable: Drawable) -> Result<Self, Diagnostic> {
+    unsafe fn create(api: Api, core: Option<Core>, drawable: Drawable) -> Result<Self, Diagnostic> {
         let version = CStr::from_ptr((api.version)())
             .to_string_lossy()
             .into_owned();
@@ -302,6 +396,8 @@ impl Engine {
             instance,
             player,
             media: std::ptr::null_mut(),
+            core,
+            filters: String::new(),
             logs,
             #[cfg(target_os = "linux")]
             frames: drawable,
@@ -366,6 +462,89 @@ impl Engine {
             (self.api.volume)(self.player, (volume * 100.0).round() as c_int);
             (self.api.mute)(self.player, i32::from(muted));
         }
+    }
+    /// Whether equalizer and normalization can be applied with this libVLC runtime.
+    pub fn audio_effects_supported(&self) -> bool {
+        self.core.is_some()
+    }
+    /// Applies equalizer and loudness normalization to the player and its live audio output.
+    /// Band changes apply immediately; enabling or disabling a filter restarts only the
+    /// audio filter chain.
+    pub fn set_audio(&mut self, effects: &AudioEffects) {
+        let Some(core) = &self.core else { return };
+        let filters = [
+            effects.equalizer.is_some().then_some("equalizer"),
+            effects.normalize.then_some("compressor"),
+        ]
+        .into_iter()
+        .flatten()
+        .collect::<Vec<_>>()
+        .join(":");
+        let (bands, preamp) = effects.equalizer.unwrap_or(([0.0; 10], 0.0));
+        let bands = CString::new(
+            bands
+                .iter()
+                .map(|band| format!("{:.1}", band.clamp(-20.0, 20.0)))
+                .collect::<Vec<_>>()
+                .join(" "),
+        )
+        .unwrap_or_default();
+        let chain = CString::new(filters.clone()).unwrap_or_default();
+        let filters_changed = filters != self.filters;
+        unsafe {
+            let apply = |object: Handle, live: bool| {
+                // ISO octave bands (31 Hz to 16 kHz) instead of VLC's legacy frequencies.
+                core.set(
+                    object,
+                    c"equalizer-vlcfreqs",
+                    VAR_BOOL,
+                    Value { boolean: false },
+                );
+                core.set(
+                    object,
+                    c"equalizer-preamp",
+                    VAR_FLOAT,
+                    Value {
+                        float: preamp.clamp(-20.0, 20.0),
+                    },
+                );
+                core.set(
+                    object,
+                    c"equalizer-bands",
+                    VAR_STRING,
+                    Value {
+                        string: bands.as_ptr(),
+                    },
+                );
+                for (name, value) in COMPRESSOR {
+                    core.set(object, name, VAR_FLOAT, Value { float: value });
+                }
+                if !live || filters_changed {
+                    core.set(
+                        object,
+                        c"audio-filter",
+                        VAR_STRING,
+                        Value {
+                            string: chain.as_ptr(),
+                        },
+                    );
+                }
+            };
+            apply(self.player, false);
+            // The live audio output is the player's child object that owns "audio-filter".
+            let children = (core.list_children)(self.player);
+            if !children.is_null() {
+                let list = &*children;
+                for index in 0..list.count.max(0) as usize {
+                    let child = (*list.values.add(index)).address;
+                    if !child.is_null() && (core.var_type)(child, c"audio-filter".as_ptr()) != 0 {
+                        apply(child, true);
+                    }
+                }
+                (core.list_release)(children);
+            }
+        }
+        self.filters = filters;
     }
     // Publishes the selected video track's sample aspect ratio for the Linux painter.
     #[cfg(target_os = "linux")]

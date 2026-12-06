@@ -9,8 +9,9 @@ The Tauri window hosts a local React/Vite application. The Rust backend exposes 
 | `bootstrap`        | Return native preferences and the operating system locale.               |
 | `load_playlist`    | Fetch, validate, and parse an HTTP/HTTPS extended M3U channel directory. |
 | `save_preferences` | Validate preferences and replace the local preferences file.             |
+| `epg_lookup`       | Return the current and upcoming programmes for one channel, if known.    |
 
-`src-tauri/src/playlist.rs` parses extended M3U entries. It supports quoted and unquoted metadata, commas inside quotes and channel names, UTF-8/BOM/CRLF, relative media and logo URLs, `#EXTGRP`, and URL deduplication. Channel IDs use explicit FNV-1a over the normalized stream URL so favorites remain stable between platforms and launches. Different URLs for one broadcaster remain distinct stream variants. Raw non-HTTP protocols are excluded. HLS media/master manifests are rejected as catalog sources. When the default iptv-org directory is loaded, PMTV removes the stream URLs listed in `src/excluded-streams.txt` (checked and no longer playing) and `src/supplement.m3u` adds checked channels whose stream URLs that directory lacks. Both parsers read the same bundled files, and other playlists are left unchanged.
+`src-tauri/src/playlist.rs` parses extended M3U entries. It supports quoted and unquoted metadata, commas inside quotes and channel names, UTF-8/BOM/CRLF, relative media and logo URLs, `#EXTGRP`, and URL deduplication. Channel IDs use explicit FNV-1a over the normalized stream URL so favorites remain stable between platforms and launches. Different URLs for one broadcaster remain distinct stream variants. Raw non-HTTP protocols are excluded. HLS media/master manifests are rejected as catalog sources. When the default iptv-org directory is loaded, PMTV removes the stream URLs listed in `src/excluded-streams.txt` (checked and no longer playing) and `src/supplement.m3u` adds checked channels whose stream URLs that directory lacks. Both parsers read the same bundled files, and other playlists are left unchanged. [channel-audit.md](channel-audit.md) describes how both lists were built.
 
 Directory downloads have a 16 MiB limit, 15-second connect timeout, 60-second overall timeout, and an eight-redirect limit. HTTPS certificate validation remains enabled.
 
@@ -20,7 +21,12 @@ Directory downloads have a 16 MiB limit, 15-second connect timeout, 60-second ov
 
 `player_play`, `player_pause`, `player_volume`, `player_reconnect` and `player_stop` send commands to the worker. Each playback selection gets a session ID; delayed controls cannot affect a later channel. `player_status` returns a compact snapshot every 200 ms. History updates only after native video output starts. Shutdown releases the engine and drains log callbacks before destroying the native surface and window.
 
-The recovery monitor measures displayed video frames and played audio buffers using libVLC's media statistics. It detects frozen output even when the engine still reports playing. Initial connection has a 40-second grace period; complete output stalls after playback get 20 seconds. Unexpected engine pauses get five seconds; only an explicit pause command produces the paused UI. End/error states and sustained stalls reopen the original stream URL in a fresh media descriptor, renewing redirects and session URLs. Retry delays are 1, 2, 4, 8, 15, then 30 seconds, remaining capped at 30 seconds until recovery or cancellation. Twenty seconds of stable output resets the backoff. Pause suspends retries; stop, channel change and shutdown cancel them. An online event can wake the current attempt early.
+The recovery monitor measures displayed video frames and played audio buffers using libVLC's media statistics. It detects frozen output even when the engine still reports playing. Recovery distinguishes a stream that never started from one that drops later:
+
+- **First connection.** A selection that has not produced output gets 25 seconds. An engine error before that point gets one quick retry after one second, because some CDNs reject the first request of a new session. A timeout, or a second error, stops with the diagnostic and a retry action instead of looping: a server that never answered is not expected to answer on the next attempt.
+- **After playback started.** End/error states and output stalls of 20 seconds reopen the original stream URL in a fresh media descriptor, renewing redirects and session URLs. Retry delays are 1, 2, 4, 8, 15, then 30 seconds, remaining capped at 30 seconds until recovery or cancellation; a reopened stream gets 40 seconds to resume. Twenty seconds of stable output resets the backoff.
+
+Unexpected engine pauses get five seconds; only an explicit pause command produces the paused UI. Pause suspends retries; stop, channel change and shutdown cancel them. An online event can wake the current attempt early.
 
 HLS timestamp resets, resolution changes and audio-only advertisements do not count as total output failures. Once video has started, the native surface remains visible during temporary buffering. The interface does not replace a playing advertisement with a loading overlay. Audio-only content can remain audible during video discontinuities; PMTV does not bypass advertisements.
 
@@ -32,7 +38,27 @@ The preview uses hls.js with `src/media-loader.ts` and HTML video. Its transport
 
 Native HTTP access allows HTTP and HTTPS hosts because channel playlists can reference arbitrary broadcaster/CDN domains. The capability applies only to the local main window; remote pages do not receive it. The CSP prevents remote scripts and frames while permitting external logos/media. Requests from ordinary native HLS/direct video elements and images still use webview networking.
 
-The browser preview cleans up media and aborts active HLS requests when changing channels. It can attempt at most two media error recoveries per selection. Fatal failures show a retry action.
+The browser preview and Android player follow the same rule as the desktop. hls.js retries a manifest request once; a stream that produces no picture within 25 seconds, or fails fatally before playing, shows the error and a retry action. Once a stream has played, fatal errors and 20-second stalls reconnect with the 1–30 second backoff, and media errors get at most two in-place recoveries per selection. Changing channels cleans up media and aborts active HLS requests.
+
+## Program guide
+
+`src-tauri/src/epg.rs` looks up XMLTV schedules silently. The interface asks for a guide only for the selected channel and shows nothing when no source matches, a download fails, or the guide has no current programme. Candidate sources are tried in this order:
+
+1. Pluto TV channels, identified by the provider ID in their `jmp2.uk/plu-<id>` stream URL, use the [i.mjh.nz](https://i.mjh.nz/PlutoTV/) Pluto guide.
+2. A short list of reviewed aliases maps Argentine broadcast channels to [EPGShare AR1](https://epgshare01.online/epgshare01/).
+3. Guides declared by the playlist (`x-tvg-url`/`url-tvg` on `#EXTM3U`, at most three) are matched by `tvg-id`, with and without its feed suffix.
+4. [iptv-epg.org](https://iptv-epg.org/)'s per-country file for the `tvg-id` country.
+
+Downloads are limited to 48 MiB compressed and 512 MiB of XML, with a 90-second timeout. Parsed guides are cached in memory; the raw files are cached for six hours in the platform cache directory and stale copies are used for up to 48 hours when a refresh fails. A failed source is not requested again for 30 minutes. Only programmes from one hour ago to 24 hours ahead are kept; overlapping entries, entries longer than 12 hours and placeholder titles such as `No Data` are dropped. The browser preview has no guide.
+
+## Audio processing
+
+Preferences store loudness normalization and a ten-band ISO equalizer (31 Hz–16 kHz, ±12 dB per band, with a preamplifier and presets). They apply to every channel.
+
+- **Desktop.** libVLC 3 has an equalizer API but no public way to enable its compressor. `vlc.rs` loads `libvlccore` from the same runtime directory and sets the player's `audio-filter` variable to `equalizer`, `compressor` or both, together with the band and compressor variables. The values are also set on the live audio output, so changes apply to the current channel without reopening it; the filter chain is rebuilt only when a filter is turned on or off. If `libvlccore` cannot be loaded, playback continues without audio effects.
+- **Android and the browser preview.** The video element feeds a Web Audio graph: preamplifier, ten peaking filters, a dynamics compressor with make-up gain, and a −1 dB limiter. The graph is created the first time an effect is turned on and is kept for the element's lifetime, because a media element can be connected to Web Audio only once.
+
+Normalization is a fixed-ratio compressor tuned to bring quiet dialogue and loud advertisements closer together. It is not a loudness meter and does not target a specific LUFS value.
 
 ## Preferences and language
 
@@ -66,7 +92,7 @@ The preview deliberately uses regular browser fetch, an equivalent TypeScript pa
 
 ## Scope
 
-EPG/program schedules, recording, casting, DRM, arbitrary VLC options, non-HTTP stream URLs, local playlist file imports, installation signing, and automatic updates are not implemented. See [native-playback.md](native-playback.md) for packaging and platform limitations.
+Guide data beyond what public XMLTV sources provide, recording, casting, DRM, arbitrary VLC options, non-HTTP stream URLs, local playlist file imports, installation signing, and automatic updates are not implemented. See [native-playback.md](native-playback.md) for packaging and platform limitations.
 
 ## Native API references
 

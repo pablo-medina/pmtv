@@ -1,4 +1,5 @@
 mod config;
+mod epg;
 #[cfg(desktop)]
 mod media_controls;
 #[cfg(desktop)]
@@ -18,6 +19,7 @@ const MAX_PLAYLIST_BYTES: usize = 16 * 1024 * 1024;
 
 struct AppState {
     client: reqwest::Client,
+    guide: epg::Service,
     preferences: Mutex<Preferences>,
     path: PathBuf,
 }
@@ -89,11 +91,26 @@ async fn load_playlist(url: String, state: State<'_, AppState>) -> Result<Vec<Ch
     let text =
         String::from_utf8(bytes).map_err(|_| "The playlist must use UTF-8 encoding".to_string())?;
     let channels = parse_playlist(&text, &base)?;
+    state.guide.set_header_guides(epg::header_guides(&text));
     Ok(if default_directory {
         curate_directory(channels, &base)
     } else {
         channels
     })
+}
+
+/// The current and upcoming programmes of a channel, or nothing when no guide matches it.
+#[tauri::command]
+async fn epg_lookup(
+    tvg_id: Option<String>,
+    url: String,
+    state: State<'_, AppState>,
+) -> Result<Option<epg::Listing>, String> {
+    http_url(&url)?;
+    Ok(state
+        .guide
+        .lookup(&state.client, tvg_id.as_deref(), &url)
+        .await)
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -110,8 +127,11 @@ pub fn run() {
                 .timeout(Duration::from_secs(60))
                 .redirect(reqwest::redirect::Policy::limited(8))
                 .build()?;
+            let guide =
+                epg::Service::new(app.path().app_cache_dir().ok().map(|dir| dir.join("epg")));
             app.manage(AppState {
                 client,
+                guide,
                 preferences: Mutex::new(preferences),
                 path,
             });
@@ -125,7 +145,8 @@ pub fn run() {
     let builder = builder.invoke_handler(tauri::generate_handler![
         bootstrap,
         save_preferences,
-        load_playlist
+        load_playlist,
+        epg_lookup
     ]);
     builder
         .run(tauri::generate_context!())
@@ -193,10 +214,12 @@ mod desktop {
                 window_ui::window_system_menu,
                 save_preferences,
                 load_playlist,
+                epg_lookup,
                 player::player_status,
                 player::player_play,
                 player::player_pause,
                 player::player_volume,
+                player::player_audio,
                 player::player_stop,
                 player::player_reconnect,
                 player::player_cursor,

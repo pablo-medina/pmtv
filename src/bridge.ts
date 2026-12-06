@@ -3,7 +3,7 @@ import { fetch as nativeFetch } from '@tauri-apps/plugin-http';
 import { DEFAULT_PLAYLIST, defaultPreferences } from './types';
 import supplement from './supplement.m3u?raw';
 import excludedStreams from './excluded-streams.txt?raw';
-import type { Bootstrap, Channel, Preferences } from './types';
+import type { Bootstrap, Channel, Listing, Preferences } from './types';
 
 /** Methods exposed by the Android activity (MainActivity.kt) to the webview. */
 type AndroidHost = {
@@ -51,6 +51,7 @@ export async function bootstrap(): Promise<Bootstrap> {
         ...preferences,
         ...saved,
         mediaKeys: { ...defaultPreferences.mediaKeys, ...saved.mediaKeys },
+        audio: { ...defaultPreferences.audio, ...saved.audio },
       };
   } catch {
     /* Browser previews can run without storage access. */
@@ -72,12 +73,37 @@ export async function loadPlaylist(url: string): Promise<Channel[]> {
   return url === DEFAULT_PLAYLIST ? curateDirectory(channels, response.url) : channels;
 }
 
+/** Excluded stream URLs: the first field of each non-comment line (a comment may follow). */
 export const excluded = new Set(
   excludedStreams
     .split(/\r?\n/)
-    .map((line) => line.trim())
-    .filter((line) => line && !line.startsWith('#')),
+    .map((line) => line.trim().split(/\s/)[0])
+    .filter((line) => line && !line.startsWith('#'))
+    // Normalize like the parser does (trailing slash, percent-encoding) so URLs match.
+    .map((line) => {
+      try {
+        return new URL(line).href;
+      } catch {
+        return line;
+      }
+    }),
 );
+
+/**
+ * The current and upcoming programmes of a channel. Guides are optional: any failure, and the
+ * browser preview (which has no guide service), resolve to null so nothing is shown.
+ */
+export async function lookupGuide(channel: Channel): Promise<Listing | null> {
+  if (!nativeApp) return null;
+  try {
+    return await invoke<Listing | null>('epg_lookup', {
+      tvgId: channel.tvgId ?? null,
+      url: channel.url,
+    });
+  } catch {
+    return null;
+  }
+}
 
 /** Removes excluded streams and adds bundled channels the directory does not already list. */
 export function curateDirectory(directory: Channel[], base: string): Channel[] {
@@ -159,6 +185,7 @@ export function parsePlaylist(text: string, base: string): Channel[] {
           'General',
         ),
         country: /^[a-z]{2}$/i.test(country) ? country.toUpperCase() : null,
+        tvgId: metadata.attrs['tvg-id']?.trim() || null,
         url: stream.href,
       });
     }

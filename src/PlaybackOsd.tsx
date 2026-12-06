@@ -28,7 +28,10 @@ export function PlaybackOsd({ view, onToggle, onStep, onVolume, onFullscreen }: 
           <span />
           {t('live')}
         </span>
-        <span className="player-channel-name">{view.channelName}</span>
+        <span className="player-channel-name">
+          {view.channelName}
+          {view.programme && <small>{view.programme}</small>}
+        </span>
       </div>
       <div className="player-controls">
         <button

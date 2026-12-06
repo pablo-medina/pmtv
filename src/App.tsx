@@ -6,6 +6,7 @@ import {
   Clock3,
   Globe2,
   Heart,
+  House,
   ListVideo,
   LoaderCircle,
   Radio,
@@ -18,7 +19,10 @@ import {
 import { bootstrap, loadPlaylist, savePreferences } from './bridge';
 import { filterChannels, isPlaylistUrl } from './catalog';
 import { categoryName, countryName, resolveLanguage, translator } from './i18n';
-import { ChannelLogo } from './ChannelLogo';
+import { ChannelTile, Rail } from './ChannelTile';
+import { NowPlaying } from './NowPlaying';
+import { AudioPanel } from './AudioPanel';
+import { currentProgramme, useGuide } from './useGuide';
 import { BroadcastClock } from './BroadcastClock';
 import { Player } from './Player';
 import { TitleBar } from './TitleBar';
@@ -35,6 +39,7 @@ import {
 } from './media-controls';
 import { DEFAULT_PLAYLIST, defaultPreferences } from './types';
 import type {
+  AudioSettings,
   Channel,
   LanguagePreference,
   MediaAction,
@@ -42,6 +47,10 @@ import type {
   Preferences,
   View,
 } from './types';
+
+/** Tiles per row on the home screen; "See all" opens the complete list. */
+const RAIL_SIZE = 24;
+const PAGE_SIZE = 60;
 
 export default function App() {
   const [preferences, setPreferences] = useState<Preferences>(defaultPreferences);
@@ -54,7 +63,7 @@ export default function App() {
   const deferredSearch = useDeferredValue(search);
   const [country, setCountry] = useState('');
   const [category, setCategory] = useState('');
-  const [limit, setLimit] = useState(80);
+  const [limit, setLimit] = useState(PAGE_SIZE);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [saveError, setSaveError] = useState(false);
@@ -80,7 +89,7 @@ export default function App() {
       if (request !== requestId.current) return false;
       setChannels(loaded);
       setPreferences((current) => ({ ...current, playlistUrl: url }));
-      setLimit(80);
+      setLimit(PAGE_SIZE);
       return true;
     } catch (reason) {
       if (request === requestId.current) setError(String(reason));
@@ -147,7 +156,7 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    setLimit(80);
+    setLimit(PAGE_SIZE);
     guideRef.current?.scrollTo({ top: 0 });
   }, [view, country, category, deferredSearch]);
 
@@ -183,13 +192,105 @@ export default function App() {
   );
   const favoriteIds = useMemo(() => new Set(preferences.favorites), [preferences.favorites]);
   const formatNumber = (number: number) => number.toLocaleString(language);
-  const toggleFavorite = (id: string) =>
-    setPreferences((current) => ({
-      ...current,
-      favorites: current.favorites.includes(id)
-        ? current.favorites.filter((item) => item !== id)
-        : [...current.favorites, id],
-    }));
+  const toggleFavorite = useCallback(
+    (id: string) =>
+      setPreferences((current) => ({
+        ...current,
+        favorites: current.favorites.includes(id)
+          ? current.favorites.filter((item) => item !== id)
+          : [...current.favorites, id],
+      })),
+    [],
+  );
+  const selectedRef = useRef(selected);
+  selectedRef.current = selected;
+  const playChannel = useCallback((channel: Channel) => {
+    // On Android (and TV remotes), choosing the playing channel again opens it in full screen.
+    if (android && selectedRef.current?.id === channel.id)
+      window.dispatchEvent(new Event(playerFullscreenEvent));
+    else setSelected(channel);
+  }, []);
+  const listing = useGuide(selected);
+  const programme = currentProgramme(listing, Date.now())?.title ?? null;
+  const setAudio = useCallback(
+    (audio: AudioSettings) => setPreferences((current) => ({ ...current, audio })),
+    [],
+  );
+  const localCountry = useMemo(() => {
+    const region = systemLocale.split(/[-_]/)[1];
+    return region && /^[a-z]{2}$/i.test(region) ? region.toUpperCase() : null;
+  }, [systemLocale]);
+  const browsing = view === 'all' && !deferredSearch.trim() && !category;
+  const rails = useMemo(() => {
+    if (!browsing) return [];
+    const byId = new Map(channels.map((channel) => [channel.id, channel]));
+    const pool = country
+      ? channels.filter((channel) => (channel.country ?? 'other') === country)
+      : channels;
+    // Logos make the rows legible; channels without one follow.
+    const artFirst = (list: Channel[]) =>
+      [...list].sort((a, b) => Number(!a.logo) - Number(!b.logo)).slice(0, RAIL_SIZE);
+    const count = (size: number) =>
+      t('channelCount').replace('{count}', size.toLocaleString(language));
+    const result: {
+      key: string;
+      title: string;
+      items: Channel[];
+      count?: string;
+      action?: () => void;
+    }[] = [];
+    const saved = (ids: string[]) =>
+      ids.map((id) => byId.get(id)).filter((channel): channel is Channel => !!channel);
+    const recent = saved(preferences.recent);
+    if (recent.length)
+      result.push({
+        key: 'recent',
+        title: t('continueWatching'),
+        items: recent.slice(0, RAIL_SIZE),
+        action: () => setView('recent'),
+      });
+    const favorites = saved(preferences.favorites);
+    if (favorites.length)
+      result.push({
+        key: 'favorites',
+        title: t('yourFavorites'),
+        items: favorites.slice(0, RAIL_SIZE),
+        action: () => setView('favorites'),
+      });
+    if (!country && localCountry) {
+      const local = channels.filter((channel) => channel.country === localCountry);
+      if (local.length)
+        result.push({
+          key: 'local',
+          title: t('fromCountry').replace('{country}', countryName(localCountry, language)),
+          items: artFirst(local),
+          count: count(local.length),
+          action: () => setCountry(localCountry),
+        });
+    }
+    const groups = new Map<string, Channel[]>();
+    for (const channel of pool)
+      for (const group of channel.group.split(';'))
+        groups.set(group, [...(groups.get(group) ?? []), channel]);
+    for (const [group, list] of [...groups].sort((a, b) => b[1].length - a[1].length))
+      result.push({
+        key: `group-${group}`,
+        title: categoryName(group, language),
+        items: artFirst(list),
+        count: count(list.length),
+        action: () => setCategory(group),
+      });
+    return result;
+  }, [
+    browsing,
+    channels,
+    country,
+    localCountry,
+    preferences.recent,
+    preferences.favorites,
+    language,
+    t,
+  ]);
   const recordStarted = useCallback(
     (id: string) =>
       setPreferences((current) =>
@@ -267,6 +368,12 @@ export default function App() {
     setSourceInvalid(false);
     settingsRef.current?.showModal();
   };
+  const showAudioSettings = () => {
+    showSettings();
+    requestAnimationFrame(() =>
+      document.getElementById('audio-settings')?.scrollIntoView({ block: 'start' }),
+    );
+  };
   const applySource = async (value: string) => {
     const url = value.trim();
     if (!isPlaylistUrl(url)) {
@@ -282,12 +389,7 @@ export default function App() {
   };
 
   const navItems = [
-    {
-      id: 'all' as const,
-      label: t('allChannels'),
-      Icon: TvMinimalPlay,
-      count: channels.length,
-    },
+    { id: 'all' as const, label: t('home'), Icon: House, count: 0 },
     {
       id: 'favorites' as const,
       label: t('favorites'),
@@ -301,6 +403,18 @@ export default function App() {
       count: preferences.recent.length,
     },
   ];
+  const browseTitle = deferredSearch.trim()
+    ? t('results').replace('{query}', deferredSearch.trim())
+    : category
+      ? categoryName(category, language)
+      : view === 'favorites'
+        ? t('favorites')
+        : view === 'recent'
+          ? t('recent')
+          : country
+            ? countryName(country === 'other' ? null : country, language)
+            : t('directory');
+  const heroHue = selected ? parseInt(selected.id.slice(0, 4), 16) % 360 : 210;
 
   return (
     <div
@@ -326,7 +440,7 @@ export default function App() {
                     action: () => toggleFavorite(channel.id),
                   },
                 ]
-              : target.closest('.watch-column') && selected
+              : target.closest('.hero') && selected
                 ? [
                     {
                       text: t('mediaPlayPause'),
@@ -340,6 +454,7 @@ export default function App() {
                       text: t(favoriteIds.has(selected.id) ? 'removeFavorite' : 'addFavorite'),
                       action: () => toggleFavorite(selected.id),
                     },
+                    { text: t('audio'), action: showAudioSettings },
                   ]
                 : [
                     {
@@ -375,14 +490,12 @@ export default function App() {
           aria-label="PMTV"
         >
           <span className="brand-mark">
-            <TvMinimalPlay size={23} strokeWidth={1.8} />
+            <TvMinimalPlay size={21} strokeWidth={1.9} />
           </span>
           <span>
             PM<span className="brand-light">TV</span>
-            <i />
           </span>
         </a>
-        <span className="toolbar-divider" />
         <nav className="library-nav" aria-label={t('library')}>
           {navItems.map(({ id, label, Icon, count }) => (
             <button
@@ -403,8 +516,29 @@ export default function App() {
           ))}
         </nav>
         <div className="toolbar-actions">
+          <div className="search-box">
+            <Search size={16} />
+            <input
+              ref={searchRef}
+              type="search"
+              value={search}
+              onChange={(event) => setSearch(event.target.value)}
+              placeholder={t('search')}
+              aria-label={t('search')}
+            />
+            {search ? (
+              <button
+                className="clear-search"
+                onClick={() => setSearch('')}
+                aria-label={t('clearSearch')}
+              >
+                <X size={14} />
+              </button>
+            ) : (
+              <kbd>/</kbd>
+            )}
+          </div>
           <BroadcastClock language={language} />
-          <span className="toolbar-divider" />
           <button
             className="icon-button"
             onClick={showSettings}
@@ -438,214 +572,20 @@ export default function App() {
             </button>
           </div>
         )}
-        <div className="content-grid">
-          <section className="channel-guide" aria-label={t('directory')}>
-            <header className="guide-header">
-              <div>
-                <span className="guide-icon">
-                  <ListVideo size={17} />
-                </span>
-                <h2>{t('directory')}</h2>
-              </div>
-              <span className="guide-count">{formatNumber(filtered.length)}</span>
-            </header>
-            <div className="guide-tools">
-              <div className="search-box">
-                <Search size={17} />
-                <input
-                  ref={searchRef}
-                  type="search"
-                  value={search}
-                  onChange={(event) => setSearch(event.target.value)}
-                  placeholder={t('search')}
-                  aria-label={t('search')}
-                />
-                {search ? (
-                  <button
-                    className="clear-search"
-                    onClick={() => setSearch('')}
-                    aria-label={t('clearSearch')}
-                  >
-                    <X size={14} />
-                  </button>
-                ) : (
-                  <kbd>/</kbd>
-                )}
-              </div>
-              <div className="filter-bar">
-                <div className="filter-select">
-                  <Globe2 size={15} />
-                  <select
-                    value={country}
-                    onChange={(event) => setCountry(event.target.value)}
-                    aria-label={t('allCountries')}
-                  >
-                    <option value="">{t('allCountries')}</option>
-                    {countries.map(([code, count]) => (
-                      <option key={code} value={code}>
-                        {countryName(code === 'other' ? null : code, language)} (
-                        {formatNumber(count)})
-                      </option>
-                    ))}
-                  </select>
-                  <ChevronDown size={13} />
-                </div>
-                <div className="filter-select">
-                  <ListVideo size={15} />
-                  <select
-                    value={category}
-                    onChange={(event) => setCategory(event.target.value)}
-                    aria-label={t('allCategories')}
-                  >
-                    <option value="">{t('allCategories')}</option>
-                    {categories.map((group) => (
-                      <option key={group} value={group}>
-                        {categoryName(group, language)}
-                      </option>
-                    ))}
-                  </select>
-                  <ChevronDown size={13} />
-                </div>
-                {(country || category || search) && (
-                  <button className="text-button reset-filters" onClick={resetFilters}>
-                    <X size={12} />
-                    {t('resetFilters')}
-                  </button>
-                )}
-              </div>
-            </div>
-            <div className="guide-list" ref={guideRef} aria-busy={loading}>
-              {loading && channels.length === 0 ? (
-                <div className="guide-empty loading-state" role="status">
-                  <LoaderCircle size={27} className="spin" />
-                  <p>{t('loading')}</p>
-                  {[0, 1, 2, 3].map((item) => (
-                    <div className="skeleton" key={item}>
-                      <span />
-                      <i />
-                    </div>
-                  ))}
-                </div>
-              ) : error && channels.length === 0 ? (
-                <div className="guide-empty" role="alert">
-                  <Radio size={29} />
-                  <h3>{t('loadError')}</h3>
-                  <button
-                    className="button secondary"
-                    onClick={() =>
-                      hydrated ? void fetchChannels(preferences.playlistUrl) : location.reload()
-                    }
-                  >
-                    <RefreshCw size={14} />
-                    {t('retry')}
-                  </button>
-                  <details>
-                    <summary>{t('errorDetails')}</summary>
-                    <p>{error}</p>
-                  </details>
-                </div>
-              ) : filtered.length === 0 ? (
-                <div className="guide-empty">
-                  <Search size={29} />
-                  <h3>{t('emptyTitle')}</h3>
-                  <p>
-                    {t(
-                      view === 'favorites' && !search && !country && !category
-                        ? 'emptyFavorites'
-                        : view === 'recent' && !search && !country && !category
-                          ? 'emptyRecent'
-                          : 'emptySearch',
-                    )}
-                  </p>
-                  {(search || country || category) && (
-                    <button className="text-button" onClick={resetFilters}>
-                      {t('resetFilters')}
-                    </button>
-                  )}
-                </div>
-              ) : (
-                <>
-                  {filtered.slice(0, limit).map((channel, index) => (
-                    <div
-                      key={channel.id}
-                      data-channel-id={channel.id}
-                      className={`channel-row ${selected?.id === channel.id ? 'selected' : ''}`}
-                    >
-                      <button
-                        className="channel-select"
-                        onClick={() => {
-                          // On Android (and TV remotes), choosing the playing channel again
-                          // opens it in full screen.
-                          if (android && selected?.id === channel.id)
-                            window.dispatchEvent(new Event(playerFullscreenEvent));
-                          else setSelected(channel);
-                        }}
-                        aria-label={`${t('play')} ${channel.name}`}
-                        aria-pressed={selected?.id === channel.id}
-                      >
-                        <span className="channel-number" aria-hidden="true">
-                          {String(index + 1).padStart(2, '0')}
-                        </span>
-                        <ChannelLogo key={channel.id} channel={channel} />
-                        <span className="channel-info">
-                          <strong>{channel.name}</strong>
-                          <span>
-                            {countryName(channel.country, language)}
-                            <i />
-                            {categoryName(channel.group.split(';')[0], language)}
-                          </span>
-                        </span>
-                        {selected?.id === channel.id && (
-                          <span className="channel-selected-icon" aria-hidden="true">
-                            <Radio size={15} />
-                          </span>
-                        )}
-                      </button>
-                      <button
-                        className={`favorite-button ${favoriteIds.has(channel.id) ? 'is-favorite' : ''}`}
-                        data-nav-secondary
-                        onClick={() => toggleFavorite(channel.id)}
-                        aria-label={`${favoriteIds.has(channel.id) ? t('removeFavorite') : t('addFavorite')}: ${channel.name}`}
-                      >
-                        <Heart
-                          size={15}
-                          fill={favoriteIds.has(channel.id) ? 'currentColor' : 'none'}
-                        />
-                      </button>
-                    </div>
-                  ))}
-                  {filtered.length > limit && (
-                    <button
-                      className="load-more"
-                      onClick={() => setLimit((current) => current + 80)}
-                    >
-                      {t('showMore')}
-                      <ArrowDown size={14} />
-                    </button>
-                  )}
-                </>
-              )}
-            </div>
-            <footer className="guide-footer">
-              <span />
-              <span>{t('availability')}</span>
-            </footer>
-          </section>
-          <div className="watch-column">
-            <header className="watch-heading">
-              <span>
-                <Radio size={14} />
-                {t('explore')}
-              </span>
-              <span className="watch-heading-detail">{t('watchWorkspace')}</span>
-            </header>
+        <section
+          className={`hero ${selected ? 'has-channel' : 'is-idle'}`}
+          style={{ '--hero-hue': heroHue } as React.CSSProperties}
+        >
+          <div className="hero-backdrop" aria-hidden="true">
+            {selected?.logo && <img key={selected.id} src={selected.logo} alt="" />}
+          </div>
+          <div className="hero-player">
             <Player
               channel={selected}
               language={language}
               preferences={preferences}
-              isFavorite={!!selected && favoriteIds.has(selected.id)}
+              programme={programme}
               canExplore={filtered.length > 0}
-              onFavorite={() => selected && toggleFavorite(selected.id)}
               onExplore={() => filtered[0] && setSelected(filtered[0])}
               onStep={stepChannel}
               onVolume={(volume, muted) =>
@@ -654,7 +594,174 @@ export default function App() {
               onStarted={recordStarted}
             />
           </div>
-        </div>
+          <NowPlaying
+            channel={selected}
+            listing={listing}
+            language={language}
+            favorite={!!selected && favoriteIds.has(selected.id)}
+            stats={{
+              channels: formatNumber(channels.length),
+              countries: formatNumber(countries.filter(([code]) => code !== 'other').length),
+            }}
+            canStart={filtered.length > 0}
+            onFavorite={() => selected && toggleFavorite(selected.id)}
+            onAudio={showAudioSettings}
+            onStart={() => {
+              const recent = channels.find((channel) => channel.id === preferences.recent[0]);
+              const first = recent ?? rails[0]?.items[0] ?? filtered[0];
+              if (first) setSelected(first);
+            }}
+          />
+        </section>
+
+        <section className="browse" aria-label={t('directory')}>
+          <header className="browse-header">
+            <h2>{browseTitle}</h2>
+            {!browsing && <span className="guide-count">{formatNumber(filtered.length)}</span>}
+            <div className="filter-bar">
+              <div className="filter-select">
+                <Globe2 size={15} />
+                <select
+                  value={country}
+                  onChange={(event) => setCountry(event.target.value)}
+                  aria-label={t('allCountries')}
+                >
+                  <option value="">{t('allCountries')}</option>
+                  {countries.map(([code, count]) => (
+                    <option key={code} value={code}>
+                      {countryName(code === 'other' ? null : code, language)} ({formatNumber(count)}
+                      )
+                    </option>
+                  ))}
+                </select>
+                <ChevronDown size={13} />
+              </div>
+              <div className="filter-select">
+                <ListVideo size={15} />
+                <select
+                  value={category}
+                  onChange={(event) => setCategory(event.target.value)}
+                  aria-label={t('allCategories')}
+                >
+                  <option value="">{t('allCategories')}</option>
+                  {categories.map((group) => (
+                    <option key={group} value={group}>
+                      {categoryName(group, language)}
+                    </option>
+                  ))}
+                </select>
+                <ChevronDown size={13} />
+              </div>
+              {(country || category || search) && (
+                <button className="text-button reset-filters" onClick={resetFilters}>
+                  <X size={12} />
+                  {t('resetFilters')}
+                </button>
+              )}
+            </div>
+          </header>
+          <div className="browse-scroll" ref={guideRef} aria-busy={loading}>
+            {loading && channels.length === 0 ? (
+              <div className="loading-rails" role="status">
+                <p>
+                  <LoaderCircle size={18} className="spin" />
+                  {t('loading')}
+                </p>
+                {[0, 1].map((row) => (
+                  <div className="skeleton-rail" key={row}>
+                    {[0, 1, 2, 3, 4, 5].map((item) => (
+                      <span key={item} />
+                    ))}
+                  </div>
+                ))}
+              </div>
+            ) : error && channels.length === 0 ? (
+              <div className="guide-empty" role="alert">
+                <Radio size={29} />
+                <h3>{t('loadError')}</h3>
+                <button
+                  className="button secondary"
+                  onClick={() =>
+                    hydrated ? void fetchChannels(preferences.playlistUrl) : location.reload()
+                  }
+                >
+                  <RefreshCw size={14} />
+                  {t('retry')}
+                </button>
+                <details>
+                  <summary>{t('errorDetails')}</summary>
+                  <p>{error}</p>
+                </details>
+              </div>
+            ) : filtered.length === 0 ? (
+              <div className="guide-empty">
+                <Search size={29} />
+                <h3>{t('emptyTitle')}</h3>
+                <p>
+                  {t(
+                    view === 'favorites' && !search && !country && !category
+                      ? 'emptyFavorites'
+                      : view === 'recent' && !search && !country && !category
+                        ? 'emptyRecent'
+                        : 'emptySearch',
+                  )}
+                </p>
+                {(search || country || category) && (
+                  <button className="text-button" onClick={resetFilters}>
+                    {t('resetFilters')}
+                  </button>
+                )}
+              </div>
+            ) : browsing ? (
+              rails.map((rail) => (
+                <Rail
+                  key={rail.key}
+                  title={rail.title}
+                  count={rail.count}
+                  action={rail.action && { label: t('seeAll'), onClick: rail.action }}
+                >
+                  {rail.items.map((channel) => (
+                    <ChannelTile
+                      key={channel.id}
+                      channel={channel}
+                      language={language}
+                      playing={selected?.id === channel.id}
+                      favorite={favoriteIds.has(channel.id)}
+                      onPlay={playChannel}
+                      onFavorite={toggleFavorite}
+                    />
+                  ))}
+                </Rail>
+              ))
+            ) : (
+              <>
+                <div className="tile-grid">
+                  {filtered.slice(0, limit).map((channel) => (
+                    <ChannelTile
+                      key={channel.id}
+                      channel={channel}
+                      language={language}
+                      playing={selected?.id === channel.id}
+                      favorite={favoriteIds.has(channel.id)}
+                      onPlay={playChannel}
+                      onFavorite={toggleFavorite}
+                    />
+                  ))}
+                </div>
+                {filtered.length > limit && (
+                  <button
+                    className="load-more"
+                    onClick={() => setLimit((current) => current + PAGE_SIZE)}
+                  >
+                    {t('showMore')}
+                    <ArrowDown size={14} />
+                  </button>
+                )}
+              </>
+            )}
+            <footer className="guide-footer">{t('availability')}</footer>
+          </div>
+        </section>
       </main>
       <footer className="app-statusbar">
         <span className="catalog-status">
@@ -664,7 +771,9 @@ export default function App() {
         <span className="status-count">
           {formatNumber(channels.length)} {t('channels')}
           <i />
-          {formatNumber(countries.filter(([code]) => code !== 'other').length)} {t('countries')}
+          <span>
+            {formatNumber(countries.filter(([code]) => code !== 'other').length)} {t('countries')}
+          </span>
         </span>
         <button
           className="status-refresh"
@@ -677,7 +786,6 @@ export default function App() {
         </button>
         <span className="status-attribution">{t('appAttribution')}</span>
       </footer>
-
       <dialog
         ref={settingsRef}
         className="settings-dialog"
@@ -781,6 +889,8 @@ export default function App() {
               {t('mediaControlsUnavailable')} <span>{mediaControlsError}</span>
             </p>
           )}
+          <div className="dialog-divider" />
+          <AudioPanel settings={preferences.audio} language={language} onChange={setAudio} />
           {configPath && (
             <details className="config-location">
               <summary>{t('configurationFile')}</summary>

@@ -1,10 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
-import { AlertCircle, Heart, LoaderCircle, RotateCw } from 'lucide-react';
+import { AlertCircle, LoaderCircle, RotateCw } from 'lucide-react';
 import { emitTo, listen } from '@tauri-apps/api/event';
-import { categoryName, countryName, translator } from './i18n';
+import { translator } from './i18n';
 import type { TranslationKey } from './i18n';
-import { ChannelLogo } from './ChannelLogo';
 import type { NativeSnapshot, PlaybackDiagnostic, PlayerProps } from './player-types';
 import { playerCommandEvent } from './media-controls';
 import type { PlayerCommand } from './media-controls';
@@ -49,6 +48,7 @@ export function NativePlayer(props: PlayerProps) {
     () => ({
       sessionId: snapshot?.sessionId ?? '',
       channelName: channel?.name ?? '',
+      programme: props.programme ?? '',
       language,
       volume: preferences.volume,
       muted: preferences.muted,
@@ -62,6 +62,7 @@ export function NativePlayer(props: PlayerProps) {
     [
       snapshot?.sessionId,
       channel?.name,
+      props.programme,
       language,
       preferences.volume,
       preferences.muted,
@@ -193,6 +194,11 @@ export function NativePlayer(props: PlayerProps) {
         muted: preferences.muted,
       }).catch(() => {});
   }, [preferences.volume, preferences.muted, channel?.url]);
+
+  // Equalizer and normalization apply to the player itself, not to one session.
+  useEffect(() => {
+    void invoke('player_audio', { settings: preferences.audio }).catch(() => {});
+  }, [preferences.audio]);
 
   useEffect(() => {
     let last = '';
@@ -400,33 +406,11 @@ export function NativePlayer(props: PlayerProps) {
             {t('fullscreenError')}
           </span>
         )}
-      </div>
-      <div className="now-watching">
-        <ChannelLogo key={channel.id} channel={channel} large />
-        <div className="watching-copy">
-          <span className="eyebrow">{t('nowWatching')}</span>
-          <h3>{channel.name}</h3>
-          {osdError && (
-            <p className="input-error" role="alert">
-              {t('playerControlError')}
-            </p>
-          )}
-          <p>
-            {countryName(channel.country, language)}
-            <span>·</span>
-            {channel.group
-              .split(';')
-              .map((group) => categoryName(group, language))
-              .join(' / ')}
-          </p>
-        </div>
-        <button
-          className={`icon-button favorite-large ${props.isFavorite ? 'is-favorite' : ''}`}
-          onClick={props.onFavorite}
-          aria-label={props.isFavorite ? t('removeFavorite') : t('addFavorite')}
-        >
-          <Heart size={21} fill={props.isFavorite ? 'currentColor' : 'none'} />
-        </button>
+        {osdError && (
+          <span className="fullscreen-message" role="alert">
+            {t('playerControlError')}
+          </span>
+        )}
       </div>
     </section>
   );

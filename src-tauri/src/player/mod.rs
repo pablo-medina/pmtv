@@ -35,6 +35,8 @@ pub struct Snapshot {
     pub has_video: bool,
     pub reconnect_attempt: u32,
     pub retry_in_ms: u64,
+    /// The runtime can apply the equalizer and loudness normalization.
+    pub audio_effects: bool,
 }
 impl Default for Snapshot {
     fn default() -> Self {
@@ -50,6 +52,7 @@ impl Default for Snapshot {
             has_video: false,
             reconnect_attempt: 0,
             retry_in_ms: 0,
+            audio_effects: false,
         }
     }
 }
@@ -96,6 +99,7 @@ enum Command {
     Volume(String, f64, bool),
     Stop(String),
     Reconnect(String),
+    Audio(vlc::AudioEffects),
     Shutdown(oneshot::Sender<()>),
 }
 
@@ -180,7 +184,7 @@ fn open_attempt(
     snapshot.width = 0;
     snapshot.height = 0;
     snapshot.error = None;
-    snapshot.status = if monitor.attempts > 0 {
+    snapshot.status = if monitor.attempts > 0 && monitor.played {
         "reconnecting"
     } else {
         "connecting"
@@ -193,7 +197,7 @@ fn open_attempt(
         request.volume,
         request.muted,
     ) {
-        schedule_recovery(engine, monitor, snapshot, now, error);
+        schedule_recovery(engine, monitor, snapshot, now, error, false);
     }
 }
 
@@ -203,13 +207,19 @@ fn schedule_recovery(
     snapshot: &mut Snapshot,
     now: Duration,
     error: Diagnostic,
+    timed_out: bool,
 ) {
     // Stop a failed attempt before retrying so old audio cannot continue underneath the UI.
     engine.stop();
-    monitor.failed(now);
     snapshot.has_video = false;
-    snapshot.status = "reconnecting".into();
     snapshot.error = Some(error);
+    // A selection that never played stops with its diagnostic; the user can retry it.
+    snapshot.status = match (monitor.failed(now, timed_out), monitor.played) {
+        (false, _) => "error",
+        (true, true) => "reconnecting",
+        (true, false) => "connecting",
+    }
+    .into();
 }
 
 fn worker(
@@ -223,6 +233,9 @@ fn worker(
     };
     let mut snapshot = Snapshot {
         version: engine.as_ref().map(|engine| engine.version.clone()),
+        audio_effects: engine
+            .as_ref()
+            .is_some_and(|engine| engine.audio_effects_supported()),
         error: startup_error.clone(),
         ..Snapshot::default()
     };
@@ -298,6 +311,11 @@ fn worker(
                 snapshot.retry_in_ms = 0;
                 active = None;
             }
+            Ok(Command::Audio(effects)) => {
+                if let Some(engine) = engine.as_mut() {
+                    engine.set_audio(&effects);
+                }
+            }
             Ok(Command::Reconnect(session))
                 if session == snapshot.session_id && !monitor.paused =>
             {
@@ -324,11 +342,24 @@ fn worker(
                     }
                     recovery::Decision::Recover => {
                         let mut error = engine.diagnostic();
-                        if error.kind == "playback" && !matches!(sample.state, 6 | 7) {
+                        let timed_out = !matches!(sample.state, 6 | 7);
+                        if error.kind == "playback" && timed_out {
                             error.kind = "timeout".into();
-                            error.message = "Playback output stopped advancing".into();
+                            error.message = if monitor.played {
+                                "Playback output stopped advancing"
+                            } else {
+                                "The stream did not start"
+                            }
+                            .into();
                         }
-                        schedule_recovery(engine, &mut monitor, &mut snapshot, now, error);
+                        schedule_recovery(
+                            engine,
+                            &mut monitor,
+                            &mut snapshot,
+                            now,
+                            error,
+                            timed_out,
+                        );
                     }
                     recovery::Decision::Reopen => {
                         open_attempt(engine, request, &mut snapshot, &mut monitor, now);
@@ -386,6 +417,24 @@ pub fn player_volume(
     state
         .tx
         .send(Command::Volume(session_id, volume, muted))
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub fn player_audio(
+    settings: crate::config::AudioSettings,
+    state: State<'_, Service>,
+) -> Result<(), String> {
+    settings.validate()?;
+    let mut bands = [0.0; 10];
+    bands.copy_from_slice(&settings.bands);
+    let effects = vlc::AudioEffects {
+        equalizer: settings.equalizer.then_some((bands, settings.preamp)),
+        normalize: settings.normalize,
+    };
+    state
+        .tx
+        .send(Command::Audio(effects))
         .map_err(|e| e.to_string())
 }
 

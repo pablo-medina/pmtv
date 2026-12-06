@@ -3,6 +3,8 @@ import type { Language } from './types';
 export interface NativeOsdView {
   sessionId: string;
   channelName: string;
+  /** The current programme from the guide, or an empty string. */
+  programme: string;
   language: Language;
   volume: number;
   muted: boolean;

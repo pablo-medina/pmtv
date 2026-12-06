@@ -1,12 +1,18 @@
 :root {
   color-scheme: dark;
-  --background: #101114;
-  --surface: #17191e;
-  --surface-raised: #20232a;
-  --text: #eceef2;
-  --muted: #9096a3;
-  --border: #2a2d35;
-  --accent: #b8d989;
-  --accent-soft: #b8d98912;
-  --danger: #f3a095;
+  --background: #0a0a0d;
+  --surface: #141419;
+  --surface-raised: #1c1c23;
+  --text: #f2f2f5;
+  --muted: #9b9ba8;
+  --subtle: #6c6c79;
+  --border: #24242c;
+  --accent: #e5404c;
+  --accent-strong: #ff5764;
+  --accent-soft: rgb(229 64 76 / 0.14);
+  --danger: #ff8f80;
+  --focus: #ffffff;
+  --gutter: 32px;
+  --tile-width: clamp(170px, 14.5vw, 260px);
+  --display: 'Manrope Variable', sans-serif;
 }
