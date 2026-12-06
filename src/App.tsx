@@ -1,25 +1,37 @@
-import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  useCallback,
+  useDeferredValue,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import {
   ArrowDown,
   Check,
-  ChevronDown,
   Clock3,
-  Globe2,
   Heart,
   House,
+  Keyboard,
   ListVideo,
   LoaderCircle,
+  Palette,
   Radio,
   RefreshCw,
-  Search,
   Settings2,
   TvMinimalPlay,
+  Volume2,
   X,
 } from 'lucide-react';
 import { bootstrap, loadPlaylist, savePreferences } from './bridge';
 import { filterChannels, isPlaylistUrl } from './catalog';
 import { categoryName, countryName, resolveLanguage, translator } from './i18n';
 import { ChannelTile, Rail } from './ChannelTile';
+import { ClassicGuide, ClassicLoading, ClassicNowWatching } from './ClassicLayout';
+import { DirectoryEmpty, DirectoryError, FilterBar, SearchBox } from './DirectoryControls';
+import { applyLayout } from './layout-styles';
+import { LayoutOptions, LayoutSwitch } from './LayoutPicker';
 import { NowPlaying } from './NowPlaying';
 import { AudioPanel } from './AudioPanel';
 import { currentProgramme, useGuide } from './useGuide';
@@ -41,6 +53,7 @@ import { DEFAULT_PLAYLIST, defaultPreferences } from './types';
 import type {
   AudioSettings,
   Channel,
+  Layout,
   LanguagePreference,
   MediaAction,
   MediaKeyMappings,
@@ -51,6 +64,8 @@ import type {
 /** Tiles per row on the home screen; "See all" opens the complete list. */
 const RAIL_SIZE = 24;
 const PAGE_SIZE = 60;
+
+type SettingsSection = 'appearance' | 'audio' | 'mediaKeys' | 'playlist';
 
 export default function App() {
   const [preferences, setPreferences] = useState<Preferences>(defaultPreferences);
@@ -72,6 +87,7 @@ export default function App() {
   const [sourceInvalid, setSourceInvalid] = useState(false);
   const [configPath, setConfigPath] = useState('');
   const [mediaControlsError, setMediaControlsError] = useState<string | null>(null);
+  const [settingsSection, setSettingsSection] = useState<SettingsSection>('appearance');
   const requestId = useRef(0);
   const searchRef = useRef<HTMLInputElement>(null);
   const guideRef = useRef<HTMLDivElement>(null);
@@ -126,6 +142,12 @@ export default function App() {
   useEffect(() => {
     document.documentElement.lang = language;
   }, [language]);
+
+  const classic = preferences.layout === 'classic';
+  // Applied before paint; nothing is drawn until preferences load (see below).
+  useLayoutEffect(() => {
+    if (hydrated) applyLayout(preferences.layout);
+  }, [hydrated, preferences.layout]);
 
   useEffect(() => {
     if (!hydrated) return;
@@ -220,7 +242,7 @@ export default function App() {
     const region = systemLocale.split(/[-_]/)[1];
     return region && /^[a-z]{2}$/i.test(region) ? region.toUpperCase() : null;
   }, [systemLocale]);
-  const browsing = view === 'all' && !deferredSearch.trim() && !category;
+  const browsing = !classic && view === 'all' && !deferredSearch.trim() && !category;
   const rails = useMemo(() => {
     if (!browsing) return [];
     const byId = new Map(channels.map((channel) => [channel.id, channel]));
@@ -363,17 +385,15 @@ export default function App() {
     setCountry('');
     setCategory('');
   };
-  const showSettings = () => {
+  const openSettings = (section: SettingsSection) => {
+    setSettingsSection(section);
     setSourceDraft(preferences.playlistUrl);
     setSourceInvalid(false);
     settingsRef.current?.showModal();
   };
-  const showAudioSettings = () => {
-    showSettings();
-    requestAnimationFrame(() =>
-      document.getElementById('audio-settings')?.scrollIntoView({ block: 'start' }),
-    );
-  };
+  const showSettings = () => openSettings('appearance');
+  const showAudioSettings = () => openSettings('audio');
+  const setLayout = (layout: Layout) => setPreferences((current) => ({ ...current, layout }));
   const applySource = async (value: string) => {
     const url = value.trim();
     if (!isPlaylistUrl(url)) {
@@ -389,7 +409,9 @@ export default function App() {
   };
 
   const navItems = [
-    { id: 'all' as const, label: t('home'), Icon: House, count: 0 },
+    classic
+      ? { id: 'all' as const, label: t('allChannels'), Icon: TvMinimalPlay, count: channels.length }
+      : { id: 'all' as const, label: t('home'), Icon: House, count: 0 },
     {
       id: 'favorites' as const,
       label: t('favorites'),
@@ -415,6 +437,69 @@ export default function App() {
             ? countryName(country === 'other' ? null : country, language)
             : t('directory');
   const heroHue = selected ? parseInt(selected.id.slice(0, 4), 16) % 360 : 210;
+  const filtering = !!(search || country || category);
+  const searchBox = (
+    <SearchBox value={search} language={language} onChange={setSearch} inputRef={searchRef} />
+  );
+  const filterBar = (
+    <FilterBar
+      language={language}
+      country={country}
+      category={category}
+      countries={countries}
+      categories={categories}
+      filtered={filtering}
+      onCountry={setCountry}
+      onCategory={setCategory}
+      onReset={resetFilters}
+    />
+  );
+  const directoryMessage =
+    error && channels.length === 0 ? (
+      <DirectoryError
+        language={language}
+        error={error}
+        onRetry={() => (hydrated ? void fetchChannels(preferences.playlistUrl) : location.reload())}
+      />
+    ) : !loading && filtered.length === 0 ? (
+      <DirectoryEmpty language={language} view={view} filtered={filtering} onReset={resetFilters} />
+    ) : null;
+  const player = (
+    <Player
+      channel={selected}
+      language={language}
+      preferences={preferences}
+      programme={programme}
+      canExplore={filtered.length > 0}
+      onExplore={() => filtered[0] && setSelected(filtered[0])}
+      onStep={stepChannel}
+      onVolume={(volume, muted) => setPreferences((current) => ({ ...current, volume, muted }))}
+      onStarted={recordStarted}
+      footer={
+        classic && (
+          <ClassicNowWatching
+            channel={selected}
+            language={language}
+            programme={programme}
+            favorite={!!selected && favoriteIds.has(selected.id)}
+            onFavorite={() => selected && toggleFavorite(selected.id)}
+          />
+        )
+      }
+    />
+  );
+
+  const settingsSections = [
+    { id: 'appearance' as const, label: t('appearance'), hint: t('appearanceHint'), Icon: Palette },
+    { id: 'audio' as const, label: t('audio'), hint: t('audioHint'), Icon: Volume2 },
+    { id: 'mediaKeys' as const, label: t('mediaKeys'), hint: t('mediaKeysHint'), Icon: Keyboard },
+    { id: 'playlist' as const, label: t('playlist'), hint: t('playlistHint'), Icon: ListVideo },
+  ];
+  const currentSection =
+    settingsSections.find(({ id }) => id === settingsSection) ?? settingsSections[0];
+
+  // The window opens directly in the preferred layout: nothing is drawn until it is known.
+  if (!hydrated && !error) return <div className="app-shell" aria-busy="true" />;
 
   return (
     <div
@@ -440,7 +525,7 @@ export default function App() {
                     action: () => toggleFavorite(channel.id),
                   },
                 ]
-              : target.closest('.hero') && selected
+              : target.closest('.hero, .watch-column') && selected
                 ? [
                     {
                       text: t('mediaPlayPause'),
@@ -490,12 +575,14 @@ export default function App() {
           aria-label="PMTV"
         >
           <span className="brand-mark">
-            <TvMinimalPlay size={21} strokeWidth={1.9} />
+            <TvMinimalPlay size={classic ? 23 : 21} strokeWidth={classic ? 1.8 : 1.9} />
           </span>
           <span>
             PM<span className="brand-light">TV</span>
+            {classic && <i />}
           </span>
         </a>
+        {classic && <span className="toolbar-divider" />}
         <nav className="library-nav" aria-label={t('library')}>
           {navItems.map(({ id, label, Icon, count }) => (
             <button
@@ -516,29 +603,10 @@ export default function App() {
           ))}
         </nav>
         <div className="toolbar-actions">
-          <div className="search-box">
-            <Search size={16} />
-            <input
-              ref={searchRef}
-              type="search"
-              value={search}
-              onChange={(event) => setSearch(event.target.value)}
-              placeholder={t('search')}
-              aria-label={t('search')}
-            />
-            {search ? (
-              <button
-                className="clear-search"
-                onClick={() => setSearch('')}
-                aria-label={t('clearSearch')}
-              >
-                <X size={14} />
-              </button>
-            ) : (
-              <kbd>/</kbd>
-            )}
-          </div>
+          {!classic && searchBox}
           <BroadcastClock language={language} />
+          {classic && <span className="toolbar-divider" />}
+          <LayoutSwitch layout={preferences.layout} language={language} onChange={setLayout} />
           <button
             className="icon-button"
             onClick={showSettings}
@@ -572,196 +640,149 @@ export default function App() {
             </button>
           </div>
         )}
-        <section
-          className={`hero ${selected ? 'has-channel' : 'is-idle'}`}
-          style={{ '--hero-hue': heroHue } as React.CSSProperties}
-        >
-          <div className="hero-backdrop" aria-hidden="true">
-            {selected?.logo && <img key={selected.id} src={selected.logo} alt="" />}
-          </div>
-          <div className="hero-player">
-            <Player
-              channel={selected}
+        {classic ? (
+          <div className="content-grid">
+            <ClassicGuide
               language={language}
-              preferences={preferences}
-              programme={programme}
-              canExplore={filtered.length > 0}
-              onExplore={() => filtered[0] && setSelected(filtered[0])}
-              onStep={stepChannel}
-              onVolume={(volume, muted) =>
-                setPreferences((current) => ({ ...current, volume, muted }))
+              channels={filtered}
+              limit={limit}
+              selectedId={selected?.id ?? null}
+              favoriteIds={favoriteIds}
+              loading={loading}
+              tools={
+                <>
+                  {searchBox}
+                  {filterBar}
+                </>
               }
-              onStarted={recordStarted}
+              message={
+                loading && channels.length === 0 ? (
+                  <ClassicLoading language={language} />
+                ) : (
+                  directoryMessage
+                )
+              }
+              listRef={guideRef}
+              onPlay={playChannel}
+              onFavorite={toggleFavorite}
+              onShowMore={() => setLimit((current) => current + PAGE_SIZE)}
             />
-          </div>
-          <NowPlaying
-            channel={selected}
-            listing={listing}
-            language={language}
-            favorite={!!selected && favoriteIds.has(selected.id)}
-            stats={{
-              channels: formatNumber(channels.length),
-              countries: formatNumber(countries.filter(([code]) => code !== 'other').length),
-            }}
-            canStart={filtered.length > 0}
-            onFavorite={() => selected && toggleFavorite(selected.id)}
-            onAudio={showAudioSettings}
-            onStart={() => {
-              const recent = channels.find((channel) => channel.id === preferences.recent[0]);
-              const first = recent ?? rails[0]?.items[0] ?? filtered[0];
-              if (first) setSelected(first);
-            }}
-          />
-        </section>
-
-        <section className="browse" aria-label={t('directory')}>
-          <header className="browse-header">
-            <h2>{browseTitle}</h2>
-            {!browsing && <span className="guide-count">{formatNumber(filtered.length)}</span>}
-            <div className="filter-bar">
-              <div className="filter-select">
-                <Globe2 size={15} />
-                <select
-                  value={country}
-                  onChange={(event) => setCountry(event.target.value)}
-                  aria-label={t('allCountries')}
-                >
-                  <option value="">{t('allCountries')}</option>
-                  {countries.map(([code, count]) => (
-                    <option key={code} value={code}>
-                      {countryName(code === 'other' ? null : code, language)} ({formatNumber(count)}
-                      )
-                    </option>
-                  ))}
-                </select>
-                <ChevronDown size={13} />
-              </div>
-              <div className="filter-select">
-                <ListVideo size={15} />
-                <select
-                  value={category}
-                  onChange={(event) => setCategory(event.target.value)}
-                  aria-label={t('allCategories')}
-                >
-                  <option value="">{t('allCategories')}</option>
-                  {categories.map((group) => (
-                    <option key={group} value={group}>
-                      {categoryName(group, language)}
-                    </option>
-                  ))}
-                </select>
-                <ChevronDown size={13} />
-              </div>
-              {(country || category || search) && (
-                <button className="text-button reset-filters" onClick={resetFilters}>
-                  <X size={12} />
-                  {t('resetFilters')}
-                </button>
-              )}
+            <div className="watch-column">
+              <header className="watch-heading">
+                <span>
+                  <Radio size={14} />
+                  {t('explore')}
+                </span>
+                <span className="watch-heading-detail">{t('watchWorkspace')}</span>
+              </header>
+              {player}
             </div>
-          </header>
-          <div className="browse-scroll" ref={guideRef} aria-busy={loading}>
-            {loading && channels.length === 0 ? (
-              <div className="loading-rails" role="status">
-                <p>
-                  <LoaderCircle size={18} className="spin" />
-                  {t('loading')}
-                </p>
-                {[0, 1].map((row) => (
-                  <div className="skeleton-rail" key={row}>
-                    {[0, 1, 2, 3, 4, 5].map((item) => (
-                      <span key={item} />
+          </div>
+        ) : (
+          <>
+            <section
+              className={`hero ${selected ? 'has-channel' : 'is-idle'}`}
+              style={{ '--hero-hue': heroHue } as React.CSSProperties}
+            >
+              <div className="hero-backdrop" aria-hidden="true">
+                {selected?.logo && <img key={selected.id} src={selected.logo} alt="" />}
+              </div>
+              <div className="hero-player">{player}</div>
+              <NowPlaying
+                channel={selected}
+                listing={listing}
+                language={language}
+                favorite={!!selected && favoriteIds.has(selected.id)}
+                stats={{
+                  channels: formatNumber(channels.length),
+                  countries: formatNumber(countries.filter(([code]) => code !== 'other').length),
+                }}
+                canStart={filtered.length > 0}
+                onFavorite={() => selected && toggleFavorite(selected.id)}
+                onAudio={showAudioSettings}
+                onStart={() => {
+                  const recent = channels.find((channel) => channel.id === preferences.recent[0]);
+                  const first = recent ?? rails[0]?.items[0] ?? filtered[0];
+                  if (first) setSelected(first);
+                }}
+              />
+            </section>
+
+            <section className="browse" aria-label={t('directory')}>
+              <header className="browse-header">
+                <h2>{browseTitle}</h2>
+                {!browsing && <span className="guide-count">{formatNumber(filtered.length)}</span>}
+                {filterBar}
+              </header>
+              <div className="browse-scroll" ref={guideRef} aria-busy={loading}>
+                {loading && channels.length === 0 ? (
+                  <div className="loading-rails" role="status">
+                    <p>
+                      <LoaderCircle size={18} className="spin" />
+                      {t('loading')}
+                    </p>
+                    {[0, 1].map((row) => (
+                      <div className="skeleton-rail" key={row}>
+                        {[0, 1, 2, 3, 4, 5].map((item) => (
+                          <span key={item} />
+                        ))}
+                      </div>
                     ))}
                   </div>
-                ))}
-              </div>
-            ) : error && channels.length === 0 ? (
-              <div className="guide-empty" role="alert">
-                <Radio size={29} />
-                <h3>{t('loadError')}</h3>
-                <button
-                  className="button secondary"
-                  onClick={() =>
-                    hydrated ? void fetchChannels(preferences.playlistUrl) : location.reload()
-                  }
-                >
-                  <RefreshCw size={14} />
-                  {t('retry')}
-                </button>
-                <details>
-                  <summary>{t('errorDetails')}</summary>
-                  <p>{error}</p>
-                </details>
-              </div>
-            ) : filtered.length === 0 ? (
-              <div className="guide-empty">
-                <Search size={29} />
-                <h3>{t('emptyTitle')}</h3>
-                <p>
-                  {t(
-                    view === 'favorites' && !search && !country && !category
-                      ? 'emptyFavorites'
-                      : view === 'recent' && !search && !country && !category
-                        ? 'emptyRecent'
-                        : 'emptySearch',
-                  )}
-                </p>
-                {(search || country || category) && (
-                  <button className="text-button" onClick={resetFilters}>
-                    {t('resetFilters')}
-                  </button>
+                ) : directoryMessage ? (
+                  directoryMessage
+                ) : browsing ? (
+                  rails.map((rail) => (
+                    <Rail
+                      key={rail.key}
+                      title={rail.title}
+                      count={rail.count}
+                      action={rail.action && { label: t('seeAll'), onClick: rail.action }}
+                    >
+                      {rail.items.map((channel) => (
+                        <ChannelTile
+                          key={channel.id}
+                          channel={channel}
+                          language={language}
+                          playing={selected?.id === channel.id}
+                          favorite={favoriteIds.has(channel.id)}
+                          onPlay={playChannel}
+                          onFavorite={toggleFavorite}
+                        />
+                      ))}
+                    </Rail>
+                  ))
+                ) : (
+                  <>
+                    <div className="tile-grid">
+                      {filtered.slice(0, limit).map((channel) => (
+                        <ChannelTile
+                          key={channel.id}
+                          channel={channel}
+                          language={language}
+                          playing={selected?.id === channel.id}
+                          favorite={favoriteIds.has(channel.id)}
+                          onPlay={playChannel}
+                          onFavorite={toggleFavorite}
+                        />
+                      ))}
+                    </div>
+                    {filtered.length > limit && (
+                      <button
+                        className="load-more"
+                        onClick={() => setLimit((current) => current + PAGE_SIZE)}
+                      >
+                        {t('showMore')}
+                        <ArrowDown size={14} />
+                      </button>
+                    )}
+                  </>
                 )}
+                <footer className="guide-footer">{t('availability')}</footer>
               </div>
-            ) : browsing ? (
-              rails.map((rail) => (
-                <Rail
-                  key={rail.key}
-                  title={rail.title}
-                  count={rail.count}
-                  action={rail.action && { label: t('seeAll'), onClick: rail.action }}
-                >
-                  {rail.items.map((channel) => (
-                    <ChannelTile
-                      key={channel.id}
-                      channel={channel}
-                      language={language}
-                      playing={selected?.id === channel.id}
-                      favorite={favoriteIds.has(channel.id)}
-                      onPlay={playChannel}
-                      onFavorite={toggleFavorite}
-                    />
-                  ))}
-                </Rail>
-              ))
-            ) : (
-              <>
-                <div className="tile-grid">
-                  {filtered.slice(0, limit).map((channel) => (
-                    <ChannelTile
-                      key={channel.id}
-                      channel={channel}
-                      language={language}
-                      playing={selected?.id === channel.id}
-                      favorite={favoriteIds.has(channel.id)}
-                      onPlay={playChannel}
-                      onFavorite={toggleFavorite}
-                    />
-                  ))}
-                </div>
-                {filtered.length > limit && (
-                  <button
-                    className="load-more"
-                    onClick={() => setLimit((current) => current + PAGE_SIZE)}
-                  >
-                    {t('showMore')}
-                    <ArrowDown size={14} />
-                  </button>
-                )}
-              </>
-            )}
-            <footer className="guide-footer">{t('availability')}</footer>
-          </div>
-        </section>
+            </section>
+          </>
+        )}
       </main>
       <footer className="app-statusbar">
         <span className="catalog-status">
@@ -798,166 +819,216 @@ export default function App() {
             <TitleBar language={language} />
           </div>
         )}
-        <div className="dialog-inner">
-          <header>
+        <div className="settings-layout">
+          <nav className="settings-nav" aria-label={t('settings')}>
             <span className="dialog-title">
               <Settings2 size={19} />
               <h2>{t('settings')}</h2>
             </span>
-            <button
-              className="icon-button"
-              onClick={() => settingsRef.current?.close()}
-              aria-label={t('close')}
-            >
-              <X size={20} />
-            </button>
-          </header>
-          <label className="settings-label" htmlFor="language">
-            {t('language')}
-          </label>
-          <select
-            id="language"
-            className="settings-input"
-            value={preferences.language}
-            onChange={(event) =>
-              setPreferences((current) => ({
-                ...current,
-                language: event.target.value as LanguagePreference,
-              }))
-            }
-          >
-            <option value="system">
-              {t('system')} ({systemLocale})
-            </option>
-            <option value="en">English</option>
-            <option value="es">Español</option>
-          </select>
-          <div className="dialog-divider" />
-          <h3 className="settings-label">{t('mediaKeys')}</h3>
-          <div className="media-key-mappings">
-            {(['playPause', 'next', 'previous', 'stop'] as const).map((key) => (
-              <label className="media-key-row" key={key}>
-                <span>
-                  {t(
-                    (
-                      {
-                        playPause: 'mediaPlayPause',
-                        next: 'mediaNext',
-                        previous: 'mediaPrevious',
-                        stop: 'mediaStop',
-                      } as const
-                    )[key],
-                  )}
-                </span>
-                <select
-                  className="settings-input"
-                  value={preferences.mediaKeys[key]}
-                  onChange={(event) =>
-                    setPreferences((current) => ({
-                      ...current,
-                      mediaKeys: {
-                        ...current.mediaKeys,
-                        [key as keyof MediaKeyMappings]: event.target.value as MediaAction,
-                      },
-                    }))
-                  }
-                >
-                  {(['toggle', 'next', 'previous', 'stop', 'mute', 'none'] as const).map(
-                    (action) => (
-                      <option value={action} key={action}>
-                        {t(
-                          (
-                            {
-                              toggle: 'mediaPlayPause',
-                              next: 'next',
-                              previous: 'previous',
-                              stop: 'mediaStop',
-                              mute: 'mediaMute',
-                              none: 'mediaDisabled',
-                            } as const
-                          )[action],
-                        )}
-                      </option>
-                    ),
-                  )}
-                </select>
-              </label>
-            ))}
-          </div>
-          {mediaControlsError && (
-            <p className="input-error" role="status">
-              {t('mediaControlsUnavailable')} <span>{mediaControlsError}</span>
-            </p>
-          )}
-          <div className="dialog-divider" />
-          <AudioPanel settings={preferences.audio} language={language} onChange={setAudio} />
-          {configPath && (
-            <details className="config-location">
-              <summary>{t('configurationFile')}</summary>
-              <code>{configPath}</code>
-            </details>
-          )}
-          <div className="dialog-divider" />
-          <form
-            onSubmit={(event) => {
-              event.preventDefault();
-              void applySource(sourceDraft);
-            }}
-          >
-            <label className="settings-label" htmlFor="playlist-source">
-              {t('source')}
-            </label>
-            <p className="settings-hint">{t('sourceHint')}</p>
-            <input
-              id="playlist-source"
-              className="settings-input"
-              type="url"
-              value={sourceDraft}
-              onChange={(event) => {
-                setSourceDraft(event.target.value);
-                setSourceInvalid(false);
-              }}
-              required
-              placeholder={t('sourcePlaceholder')}
-              aria-invalid={sourceInvalid}
-            />
-            {sourceInvalid && (
-              <p className="input-error" role="alert">
-                {t('sourceInvalid')}
-              </p>
-            )}
-            {error && (
-              <p className="input-error" role="alert">
-                {t('loadError')}
-              </p>
-            )}
-            <div className="dialog-actions">
+            {settingsSections.map(({ id, label, Icon }) => (
               <button
+                key={id}
                 type="button"
-                className="text-button"
-                onClick={() => {
-                  setSourceDraft(DEFAULT_PLAYLIST);
-                  void applySource(DEFAULT_PLAYLIST);
-                }}
-                disabled={loading}
+                className="settings-tab"
+                aria-current={settingsSection === id ? 'page' : undefined}
+                onClick={() => setSettingsSection(id)}
               >
-                {t('restoreSource')}
+                <Icon size={17} />
+                {label}
               </button>
-              <button className="button primary" type="submit" disabled={loading}>
-                {loading ? <LoaderCircle size={15} className="spin" /> : <Check size={15} />}
-                {t('applySource')}
-              </button>
+            ))}
+            <div className="dialog-about">
+              <span className="brand-mark">
+                <TvMinimalPlay size={19} />
+              </span>
+              <div>
+                <strong>
+                  PMTV <span>0.1.0</span>
+                </strong>
+                <p>{t('aboutDetail')}</p>
+              </div>
             </div>
-          </form>
-          <div className="dialog-about">
-            <span className="brand-mark">
-              <TvMinimalPlay size={21} />
-            </span>
-            <div>
-              <strong>
-                PMTV <span>0.1.0</span>
-              </strong>
-              <p>{t('aboutDetail')}</p>
+          </nav>
+          <div className="settings-content">
+            <header className="settings-content-header">
+              <div>
+                <h3>{currentSection.label}</h3>
+                <p>{currentSection.hint}</p>
+              </div>
+              <button
+                className="icon-button"
+                onClick={() => settingsRef.current?.close()}
+                aria-label={t('close')}
+              >
+                <X size={20} />
+              </button>
+            </header>
+            <div className="settings-panel">
+              {settingsSection === 'appearance' && (
+                <>
+                  <div className="settings-field">
+                    <span className="settings-label" id="layout-label">
+                      {t('layout')}
+                    </span>
+                    <LayoutOptions
+                      layout={preferences.layout}
+                      language={language}
+                      onChange={setLayout}
+                    />
+                    <p className="settings-hint">{t('layoutHint')}</p>
+                  </div>
+                  <div className="settings-field">
+                    <label className="settings-label" htmlFor="language">
+                      {t('language')}
+                    </label>
+                    <select
+                      id="language"
+                      className="settings-input"
+                      value={preferences.language}
+                      onChange={(event) =>
+                        setPreferences((current) => ({
+                          ...current,
+                          language: event.target.value as LanguagePreference,
+                        }))
+                      }
+                    >
+                      <option value="system">
+                        {t('system')} ({systemLocale})
+                      </option>
+                      <option value="en">English</option>
+                      <option value="es">Español</option>
+                    </select>
+                  </div>
+                </>
+              )}
+              {settingsSection === 'audio' && (
+                <AudioPanel settings={preferences.audio} language={language} onChange={setAudio} />
+              )}
+              {settingsSection === 'mediaKeys' && (
+                <>
+                  <div className="media-key-mappings">
+                    {(['playPause', 'next', 'previous', 'stop'] as const).map((key) => (
+                      <label className="media-key-row" key={key}>
+                        <span>
+                          {t(
+                            (
+                              {
+                                playPause: 'mediaPlayPause',
+                                next: 'mediaNext',
+                                previous: 'mediaPrevious',
+                                stop: 'mediaStop',
+                              } as const
+                            )[key],
+                          )}
+                        </span>
+                        <select
+                          className="settings-input"
+                          value={preferences.mediaKeys[key]}
+                          onChange={(event) =>
+                            setPreferences((current) => ({
+                              ...current,
+                              mediaKeys: {
+                                ...current.mediaKeys,
+                                [key as keyof MediaKeyMappings]: event.target.value as MediaAction,
+                              },
+                            }))
+                          }
+                        >
+                          {(['toggle', 'next', 'previous', 'stop', 'mute', 'none'] as const).map(
+                            (action) => (
+                              <option value={action} key={action}>
+                                {t(
+                                  (
+                                    {
+                                      toggle: 'mediaPlayPause',
+                                      next: 'next',
+                                      previous: 'previous',
+                                      stop: 'mediaStop',
+                                      mute: 'mediaMute',
+                                      none: 'mediaDisabled',
+                                    } as const
+                                  )[action],
+                                )}
+                              </option>
+                            ),
+                          )}
+                        </select>
+                      </label>
+                    ))}
+                  </div>
+                  {mediaControlsError && (
+                    <p className="input-error" role="status">
+                      {t('mediaControlsUnavailable')} <span>{mediaControlsError}</span>
+                    </p>
+                  )}
+                </>
+              )}
+              {settingsSection === 'playlist' && (
+                <>
+                  <form
+                    className="settings-field"
+                    onSubmit={(event) => {
+                      event.preventDefault();
+                      void applySource(sourceDraft);
+                    }}
+                  >
+                    <label className="settings-label" htmlFor="playlist-source">
+                      {t('source')}
+                    </label>
+                    <p className="settings-hint">{t('sourceHint')}</p>
+                    <input
+                      id="playlist-source"
+                      className="settings-input"
+                      type="url"
+                      value={sourceDraft}
+                      onChange={(event) => {
+                        setSourceDraft(event.target.value);
+                        setSourceInvalid(false);
+                      }}
+                      required
+                      placeholder={t('sourcePlaceholder')}
+                      aria-invalid={sourceInvalid}
+                    />
+                    {sourceInvalid && (
+                      <p className="input-error" role="alert">
+                        {t('sourceInvalid')}
+                      </p>
+                    )}
+                    {error && (
+                      <p className="input-error" role="alert">
+                        {t('loadError')}
+                      </p>
+                    )}
+                    <div className="dialog-actions">
+                      <button
+                        type="button"
+                        className="text-button"
+                        onClick={() => {
+                          setSourceDraft(DEFAULT_PLAYLIST);
+                          void applySource(DEFAULT_PLAYLIST);
+                        }}
+                        disabled={loading}
+                      >
+                        {t('restoreSource')}
+                      </button>
+                      <button className="button primary" type="submit" disabled={loading}>
+                        {loading ? (
+                          <LoaderCircle size={15} className="spin" />
+                        ) : (
+                          <Check size={15} />
+                        )}
+                        {t('applySource')}
+                      </button>
+                    </div>
+                  </form>
+                  {configPath && (
+                    <details className="settings-field config-location">
+                      <summary>{t('configurationFile')}</summary>
+                      <code>{configPath}</code>
+                    </details>
+                  )}
+                </>
+              )}
             </div>
           </div>
         </div>

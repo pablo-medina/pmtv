@@ -56,19 +56,26 @@ Downloads are limited to 48 MiB compressed and 512 MiB of XML, with a 90-second 
 Preferences store loudness normalization and a ten-band ISO equalizer (31 Hz–16 kHz, ±12 dB per band, with a preamplifier and presets). They apply to every channel.
 
 - **Desktop.** libVLC 3 has an equalizer API but no public way to enable its compressor. `vlc.rs` loads `libvlccore` from the same runtime directory and sets the player's `audio-filter` variable to `equalizer`, `compressor` or both, together with the band and compressor variables. The values are also set on the live audio output, so changes apply to the current channel without reopening it; the filter chain is rebuilt only when a filter is turned on or off. If `libvlccore` cannot be loaded, playback continues without audio effects.
-- **Android and the browser preview.** The video element feeds a Web Audio graph: preamplifier, ten peaking filters, a dynamics compressor with make-up gain, and a −1 dB limiter. The graph is created the first time an effect is turned on and is kept for the element's lifetime, because a media element can be connected to Web Audio only once.
+- **Android and the browser preview.** The video element feeds a Web Audio graph: preamplifier, ten peaking filters, a leveling gain, a dynamics compressor and a −1 dB limiter. The graph is created the first time an effect is turned on and is kept for the element's lifetime, because a media element can be connected to Web Audio only once.
 
-Normalization is a fixed-ratio compressor tuned to bring quiet dialogue and loud advertisements closer together. It is not a loudness meter and does not target a specific LUFS value.
+Normalization brings channels to about −20 LUFS, because broadcasters deliver very different levels: eight channels recorded on 2026-12-06 measured from −29 to −16 LUFS (a 13 LU spread).
+
+- **Desktop.** libVLC 3 has no loudness meter, so normalization is its compressor set as a leveler: an RMS detector with a 5 ms attack and 600 ms release, the lowest threshold libVLC accepts (−30 dB), an 8:1 ratio and 10 dB of makeup gain. Running those recordings through VLC 3's own compressor reduced the spread to 4.2 LU with peaks below −4 dBFS. The previous gentler setting (−20 dB, 4:1) left 9.2 LU and pushed peaks above 0 dBFS. Channels quieter than the threshold, such as one at −29 LUFS, stay a few decibels below the rest.
+- **Android and the browser preview.** An analyser measures loudness before the leveling gain, through an approximate K-weighting (60 Hz high-pass, +4 dB shelf above 1.5 kHz), every 100 ms. Windows below −50 dB are ignored as silence. A new stream is averaged from its first seconds; afterwards the average follows about four seconds of program. The leveling gain moves toward the target with a 0.6-second time constant and stays between −12 and +15 dB. The compressor (−14 dB, 4:1) catches sudden jumps before the leveler adapts. With the same recordings, the output level spread fell from 10.0 to 2.0 dB (RMS after settling) in Chromium.
+
+Both measurements used recorded audio, not live listening tests, and the sample is small. Programs with a very wide dynamic range sound more compressed with normalization on.
 
 ## Preferences and language
 
-Preferences include language mode (`system`, `en`, `es`), playlist URL, favorite stream IDs, up to 50 recent IDs, volume, mute state and media-key mappings. They are stored as `pmtv.config.json` in Tauri's application data directory for `com.pablomedina.pmtv`:
+Preferences include language mode (`system`, `en`, `es`), layout (`classic` or `streaming`), playlist URL, favorite stream IDs, up to 50 recent IDs, volume, mute state and media-key mappings. They are stored as `pmtv.config.json` in Tauri's application data directory for `com.pablomedina.pmtv`:
 
 - Windows: the application's directory below `%APPDATA%`.
 - Linux: the application's directory below `$XDG_DATA_HOME` or `~/.local/share`.
 - macOS: the application's directory below `~/Library/Application Support`.
 
 Rust validates loaded and saved values and creates the configuration file on first launch. Existing `preferences.json` values migrate when the new file is absent. Malformed configuration is preserved in a timestamped `pmtv.config.invalid-*.json` backup before recreating defaults. Writes use a temporary file and rename, guarded by a mutex. Frontend saves are debounced and serialized. A failed save is visible in the UI. The app does not persist channel manifests, playback buffers, or the selected channel. Configuration files and backups are ignored by Git. Desktop configuration never uses localStorage.
+
+The two layouts restyle the same class names, so `layout-styles.ts` applies one stylesheet at a time: `src/classic.css` (the channel list beside the player) or `src/styles.css` (the streaming layout). `src/common.css` is always applied: it styles the settings dialog and the toolbar's layout switch from the active layout's color variables. The layout is chosen with that switch (hidden on phone-width screens) or in Settings → Appearance. The main window draws nothing until preferences load, so it opens in the chosen layout. The native player's controls window receives the layout with the rest of its state. Configurations written before layouts existed open in the classic layout. While the player is full screen the document carries a `player-fullscreen` class, which the streaming layout uses to lift its top section above the toolbar.
 
 ## Media controls
 

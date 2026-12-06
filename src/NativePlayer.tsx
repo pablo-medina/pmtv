@@ -5,7 +5,7 @@ import { emitTo, listen } from '@tauri-apps/api/event';
 import { translator } from './i18n';
 import type { TranslationKey } from './i18n';
 import type { NativeSnapshot, PlaybackDiagnostic, PlayerProps } from './player-types';
-import { playerCommandEvent } from './media-controls';
+import { markPlayerFullscreen, playerCommandEvent } from './media-controls';
 import type { PlayerCommand } from './media-controls';
 import { PlaybackOsd } from './PlaybackOsd';
 import type { NativeOsdAction, NativeOsdView } from './native-osd';
@@ -35,6 +35,7 @@ export function NativePlayer(props: PlayerProps) {
   const [diagnostic, setDiagnostic] = useState<PlaybackDiagnostic | null>(null);
   const [retry, setRetry] = useState(0);
   const [fullscreen, setFullscreen] = useState(false);
+  useEffect(() => markPlayerFullscreen(fullscreen), [fullscreen]);
   const fullscreenRef = useRef(false);
   const [fullscreenError, setFullscreenError] = useState(false);
   const playing = snapshot?.status === 'playing';
@@ -50,6 +51,7 @@ export function NativePlayer(props: PlayerProps) {
       channelName: channel?.name ?? '',
       programme: props.programme ?? '',
       language,
+      layout: preferences.layout,
       volume: preferences.volume,
       muted: preferences.muted,
       fullscreen,
@@ -64,6 +66,7 @@ export function NativePlayer(props: PlayerProps) {
       channel?.name,
       props.programme,
       language,
+      preferences.layout,
       preferences.volume,
       preferences.muted,
       fullscreen,
@@ -412,6 +415,7 @@ export function NativePlayer(props: PlayerProps) {
           </span>
         )}
       </div>
+      {props.footer}
     </section>
   );
 }

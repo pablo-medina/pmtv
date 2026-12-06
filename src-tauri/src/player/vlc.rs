@@ -256,15 +256,19 @@ pub struct AudioEffects {
     pub normalize: bool,
 }
 
-// Gentle broadcast-style leveling: compress above -20 dBFS at 4:1, then restore loudness.
+// Loudness leveling with libVLC 3's compressor, measured on recorded channels (see
+// docs/architecture.md): an RMS detector with a fast attack holds every channel near the
+// lowest threshold libVLC allows, and the makeup gain brings the result to about -20 LUFS
+// while leaving room for peaks. On eight channels from -29 to -16 LUFS the spread fell to
+// about 4 LU, with peaks below -4 dBFS.
 const COMPRESSOR: [(&CStr, f32); 7] = [
-    (c"compressor-rms-peak", 0.2),
-    (c"compressor-attack", 25.0),
-    (c"compressor-release", 250.0),
-    (c"compressor-threshold", -20.0),
-    (c"compressor-ratio", 4.0),
-    (c"compressor-knee", 6.0),
-    (c"compressor-makeup-gain", 8.0),
+    (c"compressor-rms-peak", 0.0),
+    (c"compressor-attack", 5.0),
+    (c"compressor-release", 600.0),
+    (c"compressor-threshold", -30.0),
+    (c"compressor-ratio", 8.0),
+    (c"compressor-knee", 8.0),
+    (c"compressor-makeup-gain", 10.0),
 ];
 
 pub struct Engine {

@@ -2,7 +2,8 @@ import React from 'react';
 import ReactDOM from 'react-dom/client';
 import '@fontsource-variable/dm-sans';
 import '@fontsource-variable/manrope';
-import './styles.css';
+import './common.css';
+import { applyLayout } from './layout-styles';
 import App from './App';
 import { NativeOsdWindow } from './NativeOsdWindow';
 import { android, desktop, television } from './bridge';
@@ -18,8 +19,13 @@ if (android) {
   startSpatialNavigation();
 }
 
+// App and the native player's controls switch to the preferred layout once it is known.
+applyLayout('classic');
+
 const overlay = window.location.hash === '#player-osd';
-if (overlay) document.documentElement.classList.add('osd-window');
+if (overlay) {
+  document.documentElement.classList.add('osd-window');
+}
 
 ReactDOM.createRoot(document.getElementById('root')!).render(
   <React.StrictMode>{overlay ? <NativeOsdWindow /> : <App />}</React.StrictMode>,

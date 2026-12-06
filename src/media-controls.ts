@@ -53,3 +53,12 @@ export async function listenMediaKeys(handler: (key: string) => void): Promise<(
 export function sendPlayerCommand(command: PlayerCommand) {
   window.dispatchEvent(new CustomEvent(playerCommandEvent, { detail: command }));
 }
+
+/**
+ * Marks the document while a player covers the window, so layouts can lift the player's
+ * ancestors above sibling content such as the toolbar.
+ */
+export function markPlayerFullscreen(fullscreen: boolean): () => void {
+  document.documentElement.classList.toggle('player-fullscreen', fullscreen);
+  return () => document.documentElement.classList.remove('player-fullscreen');
+}

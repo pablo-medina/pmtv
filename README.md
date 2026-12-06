@@ -8,7 +8,7 @@ Created by **Pablo Medina**. Licensed under **MIT**.
 
 ## Features
 
-- A streaming-style interface: the player and the current channel's details at the top, and channel rows below (continue watching, favorites, channels from your country, then categories) that become a searchable grid when filtering. Channel cards use the playlist's logos; PMTV does not invent thumbnails.
+- Two layouts, switched from the toolbar or in Settings. **Classic** (the default) lists channels beside the player. **Streaming** puts the player and the current channel's details at the top, with channel rows below (continue watching, favorites, channels from your country, then categories) that become a searchable grid when filtering. Channel cards use the playlist's logos; PMTV does not invent thumbnails. Full-screen video is the same in both.
 - A consistent custom desktop title bar with native dragging, edge/corner resizing, minimize, maximize/restore, and close controls. The window starts maximized. Right-clicking the title bar opens the Windows system menu or a native window-action popup on Linux/macOS.
 - Native context menus for channels, playback, text editing, and the library, replacing the embedded browser's menus. Native popup placement follows the monitor work area and avoids webview clipping.
 - The [iptv-org public playlist](https://github.com/iptv-org/iptv) as the default directory, loaded from `https://iptv-org.github.io/iptv/index.m3u`.
@@ -21,7 +21,7 @@ Created by **Pablo Medina**. Licensed under **MIT**.
 - Play/pause, volume, mute, previous/next channel, full screen, retry, and explicit loading/error states.
 - Automatic stream recovery with bounded backoff, output-stall detection and advertisement-tolerant buffering once a channel has played. A channel that never starts gets one quick retry and then reports why, instead of retrying indefinitely.
 - A silent program guide: current and upcoming programmes for channels covered by public XMLTV guides (Pluto TV, some Argentine broadcasters, playlist-declared guides and per-country guides). Channels without guide data show no guide.
-- Loudness normalization and a ten-band equalizer with presets, applied to every channel on desktop (libVLC) and Android (Web Audio).
+- Loudness normalization toward about −20 LUFS, so channels play at a similar volume, and a ten-band equalizer with presets, applied to every channel on desktop (libVLC) and Android (Web Audio). Desktop normalization uses libVLC's compressor and leaves very quiet channels a few decibels below the rest.
 - Full-screen controls that fade and slide away smoothly after 3.2 seconds without pointer movement, clicks, scrolling or key presses, together with the mouse cursor, even when the pointer rests over them. They return on any activity and stay visible while paused, while a control is being pressed or dragged, and during keyboard (Tab) navigation. A transparent native overlay draws the OSD above the video; showing or hiding it never resizes the picture. Reduced-motion preferences keep a short fade and remove the slide.
 - Native operating-system media keys with customizable actions in Settings.
 - The screen stays on and the computer stays out of idle sleep while a channel is playing or buffering. Pausing, stopping or a failed stream releases the request after 10 seconds.

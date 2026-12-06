@@ -46,8 +46,12 @@ export interface Listing {
   source: string;
 }
 
+/** `classic`: directory beside the player. `streaming`: player on top, channel rows below. */
+export type Layout = 'classic' | 'streaming';
+
 export interface Preferences {
   language: LanguagePreference;
+  layout: Layout;
   playlistUrl: string;
   favorites: string[];
   recent: string[];
@@ -68,6 +72,7 @@ export const DEFAULT_PLAYLIST = 'https://iptv-org.github.io/iptv/index.m3u';
 
 export const defaultPreferences: Preferences = {
   language: 'system',
+  layout: 'classic',
   playlistUrl: DEFAULT_PLAYLIST,
   favorites: [],
   recent: [],

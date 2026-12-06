@@ -18,6 +18,16 @@ pub enum LanguagePreference {
     Es,
 }
 
+/// How the main window arranges the directory and the player. Configurations written before
+/// layouts existed keep the classic side-by-side arrangement.
+#[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq)]
+#[serde(rename_all = "lowercase")]
+pub enum Layout {
+    #[default]
+    Classic,
+    Streaming,
+}
+
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub enum MediaAction {
@@ -93,6 +103,7 @@ impl AudioSettings {
 #[serde(rename_all = "camelCase", default)]
 pub struct Preferences {
     pub language: LanguagePreference,
+    pub layout: Layout,
     pub playlist_url: String,
     pub favorites: Vec<String>,
     pub recent: Vec<String>,
@@ -105,6 +116,7 @@ impl Default for Preferences {
     fn default() -> Self {
         Self {
             language: LanguagePreference::System,
+            layout: Layout::Classic,
             playlist_url: DEFAULT_PLAYLIST.into(),
             favorites: vec![],
             recent: vec![],
@@ -217,6 +229,7 @@ mod tests {
         let config = load(&directory).unwrap();
         assert_eq!(config.language, LanguagePreference::Es);
         assert_eq!(config.volume, 0.3);
+        assert_eq!(config.layout, Layout::Classic);
         assert!(directory.join(CONFIG_FILE).is_file());
         fs::remove_dir_all(directory).unwrap();
     }
@@ -236,6 +249,11 @@ mod tests {
         assert!(parse(br#"{"mediaKeys":{"next":"execute"}}"#).is_none());
         assert!(parse(br#"{"audio":{"bands":[1,2,3]}}"#).is_none());
         assert!(parse(br#"{"audio":{"preamp":99}}"#).is_none());
+        assert!(parse(br#"{"layout":"grid"}"#).is_none());
+        assert_eq!(
+            parse(br#"{"layout":"streaming"}"#).unwrap().layout,
+            Layout::Streaming
+        );
         let audio = parse(br#"{"audio":{"equalizer":true,"preset":"voice"}}"#)
             .unwrap()
             .audio;

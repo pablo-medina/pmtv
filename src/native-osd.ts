@@ -1,4 +1,4 @@
-import type { Language } from './types';
+import type { Language, Layout } from './types';
 
 export interface NativeOsdView {
   sessionId: string;
@@ -6,6 +6,7 @@ export interface NativeOsdView {
   /** The current programme from the guide, or an empty string. */
   programme: string;
   language: Language;
+  layout: Layout;
   volume: number;
   muted: boolean;
   fullscreen: boolean;

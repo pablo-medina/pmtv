@@ -36,10 +36,7 @@ export function AudioPanel({ settings, language, onChange }: Props) {
     else update({ preset: 'custom' });
   };
   return (
-    <section className="audio-panel" id="audio-settings" aria-labelledby="audio-title">
-      <h3 className="settings-label" id="audio-title">
-        {t('audio')}
-      </h3>
+    <div className="audio-panel">
       <label className="switch-row">
         <span>
           <strong>{t('normalize')}</strong>
@@ -120,6 +117,6 @@ export function AudioPanel({ settings, language, onChange }: Props) {
           ))}
         </div>
       </fieldset>
-    </section>
+    </div>
   );
 }

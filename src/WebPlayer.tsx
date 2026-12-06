@@ -18,7 +18,12 @@ import { useFullscreenOsd } from './useFullscreenOsd';
 import { MediaLoader } from './media-loader';
 import { translator } from './i18n';
 import type { PlayerProps } from './player-types';
-import { backEvent, playerCommandEvent, playerFullscreenEvent } from './media-controls';
+import {
+  backEvent,
+  markPlayerFullscreen,
+  playerCommandEvent,
+  playerFullscreenEvent,
+} from './media-controls';
 import { android, keepScreenOn, setImmersive } from './bridge';
 import { applyWebAudio, resumeWebAudio } from './audio';
 import type { PlayerCommand } from './media-controls';
@@ -62,6 +67,7 @@ export function WebPlayer(props: PlayerProps) {
   const [pseudoFullscreen, setPseudoFullscreen] = useState(false);
   const isFullscreen = documentFullscreen || pseudoFullscreen;
   const osd = useFullscreenOsd(isFullscreen, status !== 'playing');
+  useEffect(() => markPlayerFullscreen(isFullscreen), [isFullscreen]);
   const onStarted = useRef(props.onStarted);
   onStarted.current = props.onStarted;
 
@@ -464,6 +470,7 @@ export function WebPlayer(props: PlayerProps) {
           </div>
         )}
       </div>
+      {props.footer}
     </section>
   );
 }

@@ -16,6 +16,9 @@ pub struct View {
     #[serde(default)]
     programme: String,
     language: String,
+    /// The main window's layout, so the controls use the same stylesheet.
+    #[serde(default = "classic_layout")]
+    layout: String,
     volume: f64,
     muted: bool,
     fullscreen: bool,
@@ -26,6 +29,10 @@ pub struct View {
     height: u32,
 }
 
+fn classic_layout() -> String {
+    "classic".into()
+}
+
 impl View {
     fn validate(&self) -> Result<(), String> {
         if self.session_id.is_empty()
@@ -33,6 +40,7 @@ impl View {
             || self.channel_name.len() > 2048
             || self.programme.len() > 2048
             || !matches!(self.language.as_str(), "en" | "es")
+            || !matches!(self.layout.as_str(), "classic" | "streaming")
             || !self.volume.is_finite()
             || !(0.0..=1.0).contains(&self.volume)
         {
@@ -269,6 +277,7 @@ mod tests {
             channel_name: "Channel".into(),
             programme: String::new(),
             language: "en".into(),
+            layout: classic_layout(),
             volume: 0.8,
             muted: false,
             fullscreen: true,
@@ -301,6 +310,9 @@ mod tests {
         assert!(state.validate().is_err());
         state.volume = 0.8;
         state.language = "unknown".into();
+        assert!(state.validate().is_err());
+        state.language = "es".into();
+        state.layout = "grid".into();
         assert!(state.validate().is_err());
         let mut action = Action {
             session_id: "current".into(),

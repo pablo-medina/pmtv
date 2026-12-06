@@ -6,6 +6,7 @@ import { translator } from './i18n';
 import { useFullscreenOsd } from './useFullscreenOsd';
 import type { NativeOsdAction, NativeOsdPacket } from './native-osd';
 import { popupMenu } from './native-menus';
+import { applyLayout } from './layout-styles';
 
 export function NativeOsdWindow() {
   const [packet, setPacket] = useState<NativeOsdPacket>({ revision: -1, view: null });
@@ -68,6 +69,10 @@ export function NativeOsdWindow() {
       unlisten?.();
     };
   }, []);
+
+  useEffect(() => {
+    if (view) applyLayout(view.layout);
+  }, [view?.layout]);
 
   useEffect(() => {
     if (!view) return;
