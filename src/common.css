@@ -1,6 +1,29 @@
 /* Styles shared by both layouts: the settings dialog and the layout switch. Colors come from
    the active layout's variables, so each layout keeps its own palette. */
 
+/* The interface is an application, not a document: clicks and drags must not select
+   labels, tiles or panels. Fields and text worth copying (paths, errors, diagnostics)
+   stay selectable, and images and links cannot be dragged out of the window. */
+body {
+  user-select: none;
+  -webkit-user-select: none;
+}
+input,
+textarea,
+[contenteditable],
+code,
+pre,
+.notice,
+.input-error,
+.native-diagnostics p {
+  user-select: text;
+  -webkit-user-select: text;
+}
+img,
+a {
+  -webkit-user-drag: none;
+}
+
 /* Layout switch (toolbar) */
 .layout-switch {
   display: inline-flex;
@@ -54,21 +77,88 @@
   overflow: hidden;
   box-shadow: 0 30px 120px #000c;
 }
+/* Placed by DialogFrame.tsx: an explicit size and position the content adapts to. */
+.settings-dialog.is-framed {
+  inset: auto;
+  margin: 0;
+  left: var(--dialog-x);
+  top: var(--dialog-y);
+  width: var(--dialog-width);
+  height: var(--dialog-height);
+}
+.dialog-resize {
+  position: absolute;
+  z-index: 2;
+}
+.dialog-resize-n,
+.dialog-resize-s {
+  left: 20px;
+  right: 20px;
+  height: 6px;
+  cursor: ns-resize;
+}
+.dialog-resize-e,
+.dialog-resize-w {
+  top: 20px;
+  bottom: 20px;
+  width: 6px;
+  cursor: ew-resize;
+}
+.dialog-resize-n {
+  top: 0;
+}
+.dialog-resize-s {
+  bottom: 0;
+}
+.dialog-resize-e {
+  right: 0;
+}
+.dialog-resize-w {
+  left: 0;
+}
+.dialog-resize-ne,
+.dialog-resize-nw,
+.dialog-resize-se,
+.dialog-resize-sw {
+  /* Larger than the 16px corner radius, which also clips hit testing. */
+  width: 20px;
+  height: 20px;
+}
+.dialog-resize-ne {
+  top: 0;
+  right: 0;
+  cursor: nesw-resize;
+}
+.dialog-resize-sw {
+  bottom: 0;
+  left: 0;
+  cursor: nesw-resize;
+}
+.dialog-resize-nw {
+  top: 0;
+  left: 0;
+  cursor: nwse-resize;
+}
+.dialog-resize-se {
+  bottom: 0;
+  right: 0;
+  cursor: nwse-resize;
+}
 .settings-dialog::backdrop {
   background: #000000b8;
   backdrop-filter: blur(8px);
 }
 .dialog-window-chrome {
-  /* HTML modal dialogs make the rest of the document inert. Keep the window
-     controls in the modal top layer so chrome remains operable during settings. */
+  /* HTML modal dialogs make the rest of the document inert. Keep a transparent
+     title bar in the modal top layer, over the header's own one, so the window
+     can still be moved and controlled while settings are open. */
   position: fixed;
   top: 0;
   left: 0;
   right: 0;
-  height: 34px;
-}
-.dialog-window-chrome .titlebar {
-  height: 34px;
+  height: var(--titlebar-height);
+  display: flex;
+  justify-content: flex-end;
 }
 .settings-layout {
   display: grid;
@@ -536,11 +626,17 @@ select.settings-input {
 
 /* Narrow windows and phones: full-screen dialog with the sections in a row on top. */
 @media (max-width: 720px) {
-  .settings-dialog {
+  .settings-dialog,
+  .settings-dialog.is-framed {
+    inset: 0;
+    margin: auto;
     width: 100%;
     height: 100dvh;
     border: 0;
     border-radius: 0;
+  }
+  .dialog-resize {
+    display: none;
   }
   .settings-layout {
     grid-template-columns: minmax(0, 1fr);
@@ -584,4 +680,141 @@ select.settings-input {
     grid-template-columns: minmax(0, 1fr);
     gap: 6px;
   }
+}
+
+/* Integrated desktop title bar: the application header is the window's title bar. */
+.desktop-app {
+  --titlebar-height: 56px;
+}
+.desktop-app .app-shell {
+  /* Never let the header's content widen the page past the window. */
+  grid-template-columns: minmax(0, 1fr);
+}
+.desktop-app .app-toolbar {
+  padding-right: 0;
+}
+.desktop-app .toolbar-actions {
+  min-width: 0;
+}
+.window-controls {
+  display: flex;
+  align-self: stretch;
+  flex-shrink: 0;
+  margin-left: -6px;
+  color: var(--muted);
+  transition: color 160ms;
+}
+.window-inactive .window-controls {
+  color: #ffffff4d;
+}
+.window-controls button {
+  display: grid;
+  place-items: center;
+  width: 46px;
+  height: 100%;
+  padding: 0;
+  background: transparent;
+  border-radius: 0;
+  color: inherit;
+  transition:
+    background 120ms,
+    color 120ms;
+}
+.window-controls svg {
+  width: 10px;
+  height: 10px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1;
+  overflow: visible;
+}
+.window-controls button:hover {
+  background: #ffffff12;
+  color: var(--text);
+}
+.window-controls button:active {
+  background: #ffffff0b;
+}
+.window-controls .window-close:hover {
+  background: #c42b1c;
+  color: #fff;
+}
+.window-controls .window-close:active {
+  background: #c42b1ccc;
+}
+.window-controls button:focus-visible {
+  outline-offset: -4px;
+}
+.window-error {
+  align-self: center;
+  max-width: 240px;
+  padding: 0 12px;
+  color: var(--danger);
+  font-size: 11px;
+  line-height: 1.3;
+}
+.window-resize-frame {
+  position: fixed;
+  inset: 0;
+  z-index: 10000;
+  pointer-events: none;
+}
+.window-resize-edge {
+  position: absolute;
+  pointer-events: auto;
+}
+.resize-North {
+  top: 0;
+  left: 7px;
+  right: 7px;
+  height: 4px;
+  cursor: n-resize;
+}
+.resize-South {
+  bottom: 0;
+  left: 7px;
+  right: 7px;
+  height: 4px;
+  cursor: s-resize;
+}
+.resize-East {
+  right: 0;
+  top: 7px;
+  bottom: 7px;
+  width: 4px;
+  cursor: e-resize;
+}
+.resize-West {
+  left: 0;
+  top: 7px;
+  bottom: 7px;
+  width: 4px;
+  cursor: w-resize;
+}
+.resize-NorthEast,
+.resize-NorthWest,
+.resize-SouthEast,
+.resize-SouthWest {
+  width: 7px;
+  height: 7px;
+}
+.resize-NorthEast {
+  top: 0;
+  right: 0;
+  cursor: ne-resize;
+}
+.resize-NorthWest {
+  top: 0;
+  left: 0;
+  cursor: nw-resize;
+}
+.resize-SouthEast {
+  bottom: 0;
+  right: 0;
+  cursor: se-resize;
+}
+.resize-SouthWest {
+  bottom: 0;
+  left: 0;
+  cursor: sw-resize;
 }

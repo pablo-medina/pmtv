@@ -37,7 +37,8 @@ import { AudioPanel } from './AudioPanel';
 import { currentProgramme, useGuide } from './useGuide';
 import { BroadcastClock } from './BroadcastClock';
 import { Player } from './Player';
-import { TitleBar } from './TitleBar';
+import { WindowControls, WindowResizeFrame, windowDragHandlers } from './WindowChrome';
+import { useDialogFrame } from './DialogFrame';
 import { exit, onBackButtonPress } from '@tauri-apps/api/app';
 import type { PluginListener } from '@tauri-apps/api/core';
 import { popupMenu, textMenu } from './native-menus';
@@ -92,6 +93,7 @@ export default function App() {
   const searchRef = useRef<HTMLInputElement>(null);
   const guideRef = useRef<HTMLDivElement>(null);
   const settingsRef = useRef<HTMLDialogElement>(null);
+  const settingsFrame = useDialogFrame(settingsRef, () => settingsRef.current?.close());
   const saveQueue = useRef(Promise.resolve());
   const language = resolveLanguage(preferences.language, systemLocale);
   const t = useMemo(() => translator(language), [language]);
@@ -389,7 +391,9 @@ export default function App() {
     setSettingsSection(section);
     setSourceDraft(preferences.playlistUrl);
     setSourceInvalid(false);
+    if (settingsRef.current?.open) return;
     settingsRef.current?.showModal();
+    settingsFrame.place();
   };
   const showSettings = () => openSettings('appearance');
   const showAudioSettings = () => openSettings('audio');
@@ -562,8 +566,8 @@ export default function App() {
           .catch(() => setMenuError(true));
       }}
     >
-      <TitleBar language={language} />
-      <header className="app-toolbar">
+      <WindowResizeFrame />
+      <header className="app-toolbar" {...windowDragHandlers(language)}>
         <a
           className="brand"
           href="#"
@@ -616,6 +620,7 @@ export default function App() {
             <Settings2 size={19} />
           </button>
         </div>
+        <WindowControls language={language} />
       </header>
 
       <main className="main-content">
@@ -807,20 +812,15 @@ export default function App() {
         </button>
         <span className="status-attribution">{t('appAttribution')}</span>
       </footer>
-      <dialog
-        ref={settingsRef}
-        className="settings-dialog"
-        onClick={(event) => {
-          if (event.target === event.currentTarget) settingsRef.current?.close();
-        }}
-      >
+      <dialog ref={settingsRef} className="settings-dialog" {...settingsFrame.dialogProps}>
+        {settingsFrame.resizeHandles}
         {desktop && (
-          <div className="dialog-window-chrome">
-            <TitleBar language={language} />
+          <div className="dialog-window-chrome" {...windowDragHandlers(language)}>
+            <WindowControls language={language} />
           </div>
         )}
         <div className="settings-layout">
-          <nav className="settings-nav" aria-label={t('settings')}>
+          <nav className="settings-nav" aria-label={t('settings')} {...settingsFrame.moveProps}>
             <span className="dialog-title">
               <Settings2 size={19} />
               <h2>{t('settings')}</h2>
@@ -850,7 +850,7 @@ export default function App() {
             </div>
           </nav>
           <div className="settings-content">
-            <header className="settings-content-header">
+            <header className="settings-content-header" {...settingsFrame.moveProps}>
               <div>
                 <h3>{currentSection.label}</h3>
                 <p>{currentSection.hint}</p>

@@ -9,7 +9,7 @@ Created by **Pablo Medina**. Licensed under **MIT**.
 ## Features
 
 - Two layouts, switched from the toolbar or in Settings. **Classic** (the default) lists channels beside the player. **Streaming** puts the player and the current channel's details at the top, with channel rows below (continue watching, favorites, channels from your country, then categories) that become a searchable grid when filtering. Channel cards use the playlist's logos; PMTV does not invent thumbnails. Full-screen video is the same in both.
-- A consistent custom desktop title bar with native dragging, edge/corner resizing, minimize, maximize/restore, and close controls. The window starts maximized. Right-clicking the title bar opens the Windows system menu or a native window-action popup on Linux/macOS.
+- A desktop title bar integrated into the application header, with native dragging, edge/corner resizing, minimize, maximize/restore, and close controls. The window starts maximized. Right-clicking the title bar opens the Windows system menu or a native window-action popup on Linux/macOS.
 - Native context menus for channels, playback, text editing, and the library, replacing the embedded browser's menus. Native popup placement follows the monitor work area and avoids webview clipping.
 - The [iptv-org public playlist](https://github.com/iptv-org/iptv) as the default directory, loaded from `https://iptv-org.github.io/iptv/index.m3u`.
 - Custom HTTP/HTTPS extended M3U channel playlists.
